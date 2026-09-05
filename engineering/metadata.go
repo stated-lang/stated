@@ -87,6 +87,7 @@ var frames = map[string]map[string][]Participant{
 func Decode(data []byte, dst any) error {
 	// Reject duplicate object keys rather than silently taking the last value.
 	d := json.NewDecoder(bytes.NewReader(data))
+	d.UseNumber()
 	var walk func() error
 	walk = func() error {
 		t, e := d.Token()

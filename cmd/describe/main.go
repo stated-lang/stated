@@ -1,4 +1,4 @@
-// describe compiles engineering prose to composition JSON; it never executes it.
+// describe inspects compositions and optionally executes supported resolved bodies.
 package main
 
 import (
@@ -27,11 +27,30 @@ func run(args []string, out, errout io.Writer) int {
 	context := flags.String("context", "", "typed input context JSON")
 	vocab := flags.String("vocabulary", "", "sealed vocabulary JSON")
 	profile := flags.String("profile", "", "selected profile JSON")
+	execute := flags.Bool("execute", false, "execute the resolved body")
+	inputs := flags.String("inputs", "", "runtime input JSON file")
+	trace := flags.Bool("trace", false, "include runtime trace")
+	steps := flags.Uint64("steps", engineering.DefaultStepBudget, "execution step budget")
 	usage := func() int {
-		return report(&engineering.Diagnostic{Category: "usage", Message: "describe -source FILE -context FILE -vocabulary FILE -profile FILE", At: engineering.Origin{Kind: "command"}})
+		return report(&engineering.Diagnostic{Category: "usage", Message: "describe -source FILE -context FILE -vocabulary FILE -profile FILE [-execute -inputs FILE [-trace] [-steps N]]", At: engineering.Origin{Kind: "command"}})
 	}
 	if flags.Parse(args) != nil || flags.NArg() != 0 || *source == "" || *context == "" || *vocab == "" || *profile == "" {
 		return usage()
+	}
+	if *execute {
+		if *inputs == "" || *steps == 0 {
+			return usage()
+		}
+	} else {
+		executionFlags := false
+		flags.Visit(func(f *flag.Flag) {
+			if f.Name == "inputs" || f.Name == "trace" || f.Name == "steps" {
+				executionFlags = true
+			}
+		})
+		if executionFlags {
+			return usage()
+		}
 	}
 	var c engineering.Context
 	var v engineering.Vocabulary
@@ -59,10 +78,26 @@ func run(args []string, out, errout io.Writer) int {
 	if e != nil {
 		return report(e)
 	}
+	var result any = d
+	if *execute {
+		data, err := os.ReadFile(*inputs)
+		if err != nil {
+			return report(err)
+		}
+		actuals, err := engineering.DecodeRuntimeInputs(data, d.Inputs)
+		if err != nil {
+			return report(err)
+		}
+		execution, err := engineering.Execute(d, actuals, engineering.ExecutionOptions{StepBudget: *steps, Trace: *trace})
+		if err != nil {
+			return report(err)
+		}
+		result = execution
+	}
 	enc := json.NewEncoder(out)
 	enc.SetIndent("", "  ")
 	enc.SetEscapeHTML(false)
-	if e = enc.Encode(d); e != nil {
+	if e = enc.Encode(result); e != nil {
 		return report(e)
 	}
 	return 0

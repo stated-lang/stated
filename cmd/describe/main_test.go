@@ -76,3 +76,80 @@ func TestMissingBodyFileDiagnostic(t *testing.T) {
 		t.Fatal("missing body was not diagnosed", err, &errout)
 	}
 }
+
+func runtimeFile(t *testing.T, source string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "inputs.json")
+	if err := os.WriteFile(path, []byte(source), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+func TestExecutionAndTraceCLI(t *testing.T) {
+	for _, tc := range []struct {
+		name, context, inputs string
+		want                  bool
+	}{{"pairwise", "single", `{"input":[4,7,4,7]}`, true}, {"incremental-linear", "single", `{"input":[4,7,4]}`, true}, {"shared-linear", "two", `{"first":[8,3,8],"second":[5,3,9]}`, true}, {"membership", "membership", `{"candidate":5,"input":[8,3,8]}`, false}, {"pairwise", "single", `{"input":[-9223372036854775808,9223372036854775807]}`, false}} {
+		file := runtimeFile(t, tc.inputs)
+		var steps uint64
+		for _, trace := range []bool{false, true} {
+			call := append(args(tc.name, tc.context), "-execute", "-inputs", file)
+			if trace {
+				call = append(call, "-trace")
+			}
+			var out, errout bytes.Buffer
+			if code := run(call, &out, &errout); code != 0 || errout.Len() != 0 {
+				t.Fatalf("%s: %d %s", tc.name, code, &errout)
+			}
+			var result struct {
+				Result *bool
+				Steps  uint64
+				Trace  []json.RawMessage
+			}
+			if err := json.Unmarshal(out.Bytes(), &result); err != nil || result.Result == nil || *result.Result != tc.want {
+				t.Fatal("wrong execution result", err, &out)
+			}
+			if trace {
+				if len(result.Trace) == 0 || steps != result.Steps {
+					t.Fatal("trace changed work or failed to record actions")
+				}
+			} else {
+				steps = result.Steps
+				if len(result.Trace) != 0 {
+					t.Fatal("trace should be opt-in")
+				}
+			}
+		}
+	}
+}
+func TestExecutionCLIDiagnostics(t *testing.T) {
+	file := runtimeFile(t, `{"first":[8,3,8],"second":[5,3,9]}`)
+	pair := runtimeFile(t, `{"input":[4,7,4,7]}`)
+	for _, tc := range []struct {
+		call     []string
+		category string
+	}{{append(args("shared-hash", "two"), "-execute", "-inputs", file), "execution_deferred"}, {append(args("pairwise", "single"), "-execute", "-inputs", pair, "-steps", "1"), "execution_budget"}, {append(args("pairwise", "single"), "-execute"), "usage"}, {append(args("pairwise", "single"), "-trace"), "usage"}, {append(args("pairwise", "single"), "-execute", "-inputs", file), "runtime_input"}} {
+		var out, errout bytes.Buffer
+		if code := run(tc.call, &out, &errout); code != 1 || out.Len() != 0 {
+			t.Fatal("execution failure must not emit a false result")
+		}
+		var diagnostic struct{ Category string }
+		if err := json.Unmarshal(errout.Bytes(), &diagnostic); err != nil || diagnostic.Category != tc.category {
+			t.Fatal("wrong diagnostic", err, &errout)
+		}
+	}
+}
+func TestInspectionCommandPreserved(t *testing.T) {
+	var out, errout bytes.Buffer
+	if code := run(args("shared-hash", "two"), &out, &errout); code != 0 {
+		t.Fatal(&errout)
+	}
+	var inspection struct {
+		Body    json.RawMessage
+		Version string
+		Result  *bool
+	}
+	if err := json.Unmarshal(out.Bytes(), &inspection); err != nil || len(inspection.Body) == 0 || inspection.Version == "" || inspection.Result != nil {
+		t.Fatal("inspection must still emit resolved composition", err)
+	}
+}

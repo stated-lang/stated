@@ -1,0 +1,560 @@
+package engineering
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"sort"
+)
+
+const DefaultStepBudget uint64 = 100000
+
+// RuntimeValue deliberately keeps inputs separate from internal mutable stores.
+type RuntimeValue struct {
+	typ      string
+	integer  int64
+	sequence []int64
+}
+
+func RuntimeInt(n int64) RuntimeValue { return RuntimeValue{typ: "int64", integer: n} }
+func RuntimeSequence(values []int64) RuntimeValue {
+	return RuntimeValue{typ: "sequence<int64>", sequence: values}
+}
+
+type ExecutionOptions struct {
+	StepBudget uint64
+	Trace      bool
+}
+type Execution struct {
+	Result *bool        `json:"result,omitempty"`
+	Steps  uint64       `json:"steps"`
+	Trace  []TraceEvent `json:"trace,omitempty"`
+}
+type TraceOperand struct {
+	Reference        string `json:"reference"`
+	Value            int64  `json:"value"`
+	Source           string `json:"source,omitempty"`
+	SourceActivation uint64 `json:"source_activation,omitempty"`
+	Position         *int   `json:"position,omitempty"`
+}
+type TraceEvent struct {
+	Step             uint64        `json:"step"`
+	Kind             string        `json:"kind"`
+	Node             string        `json:"node"`
+	SemanticID       string        `json:"semantic_id,omitempty"`
+	Activation       uint64        `json:"activation"`
+	Origin           Origin        `json:"origin"`
+	Source           string        `json:"source,omitempty"`
+	SourceActivation uint64        `json:"source_activation,omitempty"`
+	Position         *int          `json:"position,omitempty"`
+	Value            *int64        `json:"value,omitempty"`
+	Left             *TraceOperand `json:"left,omitempty"`
+	Right            *TraceOperand `json:"right,omitempty"`
+	Result           *bool         `json:"result,omitempty"`
+	Target           string        `json:"target,omitempty"`
+	TargetActivation uint64        `json:"target_activation,omitempty"`
+	Definition       string        `json:"definition,omitempty"`
+	Reason           string        `json:"reason,omitempty"`
+}
+
+// DecodeRuntimeInputs validates JSON against declared input IDs/types without
+// passing integer payloads through interface{} or float64.
+func DecodeRuntimeInputs(data []byte, inputs []Input) (map[string]RuntimeValue, error) {
+	raw := map[string]json.RawMessage{}
+	if err := Decode(data, &raw); err != nil {
+		return nil, &Diagnostic{Category: "runtime_input", Message: err.Error(), At: Origin{Kind: "runtime_input"}}
+	}
+	out := map[string]RuntimeValue{}
+	declared := map[string]Input{}
+	for _, in := range inputs {
+		declared[in.ID] = in
+	}
+	keys := make([]string, 0, len(raw))
+	for key := range raw {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		in, ok := declared[key]
+		if !ok {
+			return nil, inputError(key, "unknown runtime input")
+		}
+		b := bytes.TrimSpace(raw[key])
+		if len(b) == 0 || bytes.Equal(b, []byte("null")) {
+			return nil, inputError(key, "null is not an integer or sequence")
+		}
+		switch in.Type {
+		case "int64":
+			var n int64
+			if err := json.Unmarshal(b, &n); err != nil {
+				return nil, inputError(key, "expected signed 64-bit integer")
+			}
+			out[key] = RuntimeInt(n)
+		case "sequence<int64>":
+			// Decode elements individually: encoding/json otherwise accepts null as zero.
+			var elements []json.RawMessage
+			if b[0] != '[' || json.Unmarshal(b, &elements) != nil {
+				return nil, inputError(key, "expected integer sequence")
+			}
+			values := make([]int64, len(elements))
+			for i, element := range elements {
+				if bytes.Equal(bytes.TrimSpace(element), []byte("null")) || json.Unmarshal(element, &values[i]) != nil {
+					return nil, inputError(key, fmt.Sprintf("element %d must be a signed 64-bit integer", i))
+				}
+			}
+			out[key] = RuntimeSequence(values)
+		default:
+			return nil, inputError(key, "unsupported runtime input type: "+in.Type)
+		}
+	}
+	for _, in := range inputs {
+		if _, ok := out[in.ID]; !ok {
+			return nil, inputError(in.ID, "missing runtime input")
+		}
+	}
+	return out, nil
+}
+func inputError(id, msg string) *Diagnostic {
+	return &Diagnostic{Category: "runtime_input", Message: msg, Reference: id, At: Origin{Kind: "runtime_input", Path: id}}
+}
+
+type runtimeSequence struct {
+	id          string
+	activation  uint64
+	values      []int64
+	mutable     bool
+	declaration *Node
+}
+type cell struct {
+	integer  int64
+	scalar   bool
+	sequence *runtimeSequence
+	position *int
+}
+type activation struct {
+	parent *activation
+	values map[string]cell
+	search string
+	id     uint64
+	owned  []*runtimeSequence
+}
+
+func (a *activation) lookup(id string) (cell, bool) {
+	for f := a; f != nil; f = f.parent {
+		if v, ok := f.values[id]; ok {
+			return v, true
+		}
+	}
+	return cell{}, false
+}
+func (a *activation) target(id string) *activation {
+	for f := a; f != nil; f = f.parent {
+		if f.search == id {
+			return f
+		}
+	}
+	return nil
+}
+
+type flowKind uint8
+
+const (
+	continuation flowKind = iota
+	booleanResult
+	targetedStop
+)
+
+type flow struct {
+	kind   flowKind
+	value  bool
+	target *activation
+}
+type evaluator struct {
+	options   ExecutionOptions
+	execution Execution
+	paths     map[*Node]string
+	next      uint64
+}
+
+func nodeOrigin(n *Node) Origin {
+	if n != nil && len(n.Origins) > 0 {
+		return n.Origins[0]
+	}
+	return Origin{Kind: "composition"}
+}
+func runtimeError(category, msg string, n *Node, path string) *Diagnostic {
+	return &Diagnostic{Category: category, Message: msg, Reference: path, At: nodeOrigin(n)}
+}
+func (e *evaluator) fail(category, msg string, n *Node) error {
+	return runtimeError(category, msg, n, e.paths[n])
+}
+func (e *evaluator) charge(n *Node) error {
+	if e.execution.Steps >= e.options.StepBudget {
+		return e.fail("execution_budget", fmt.Sprintf("execution step budget exhausted after %d steps", e.execution.Steps), n)
+	}
+	e.execution.Steps++
+	return nil
+}
+func (e *evaluator) emit(n *Node, act uint64, event TraceEvent) {
+	if !e.options.Trace {
+		return
+	}
+	event.Step = e.execution.Steps
+	event.Node = e.paths[n]
+	event.Activation = act
+	event.Origin = nodeOrigin(n)
+	event.SemanticID = n.ID
+	if event.SemanticID == "" && n.Binder != nil {
+		event.SemanticID = n.Binder.ID
+	}
+	if event.SemanticID == "" && n.Store != nil {
+		event.SemanticID = n.Store.ID
+	}
+	e.execution.Trace = append(e.execution.Trace, event)
+}
+func boolValue(v bool) *bool  { return &v }
+func intValue(v int64) *int64 { return &v }
+func position(v int) *int     { return &v }
+
+// Execute creates all state locally. The composition and supplied slices are read-only.
+func Execute(c *Composition, inputs map[string]RuntimeValue, options ExecutionOptions) (Execution, error) {
+	e := &evaluator{options: options, paths: map[*Node]string{}}
+	if options.StepBudget == 0 {
+		return e.execution, &Diagnostic{Category: "execution_budget", Message: "step budget must be positive", At: Origin{Kind: "execution_options"}}
+	}
+	if c == nil || c.Body == nil {
+		return e.execution, runtimeError("execution_unsupported", "missing compiled body", nil, "body")
+	}
+	root := &activation{values: map[string]cell{}}
+	declared := map[string]bool{}
+	for _, in := range c.Inputs {
+		declared[in.ID] = true
+		v, ok := inputs[in.ID]
+		if !ok {
+			return e.execution, inputError(in.ID, "missing runtime input")
+		}
+		if v.typ != in.Type {
+			return e.execution, inputError(in.ID, "expected "+in.Type+", got "+v.typ)
+		}
+		switch v.typ {
+		case "int64":
+			root.values["input:"+in.ID] = cell{integer: v.integer, scalar: true}
+		case "sequence<int64>":
+			root.values["input:"+in.ID] = cell{sequence: &runtimeSequence{id: "input:" + in.ID, values: v.sequence}}
+		default:
+			return e.execution, inputError(in.ID, "unsupported input type")
+		}
+	}
+	extra := []string{}
+	for name := range inputs {
+		if !declared[name] {
+			extra = append(extra, name)
+		}
+	}
+	sort.Strings(extra)
+	if len(extra) > 0 {
+		return e.execution, inputError(extra[0], "unknown runtime input")
+	}
+	if err := e.preflight(c.Body, "body"); err != nil {
+		return e.execution, err
+	}
+	result, err := e.eval(c.Body, root)
+	if err != nil {
+		return e.execution, err
+	}
+	if result.kind != booleanResult {
+		return e.execution, e.fail("execution_state", "root did not return a boolean", c.Body)
+	}
+	e.execution.Result = boolValue(result.value)
+	return e.execution, nil
+}
+func (e *evaluator) preflight(n *Node, path string) error {
+	if n == nil {
+		return runtimeError("execution_unsupported", "missing executable node", n, path)
+	}
+	if _, ok := e.paths[n]; ok {
+		return runtimeError("execution_unsupported", "body must be a compiler-produced tree", n, path)
+	}
+	e.paths[n] = path
+	if n.Deferred || n.Implementation != nil && n.Implementation.Kind == "deferred" {
+		return e.fail("execution_deferred", "deferred realization cannot execute", n)
+	}
+	unsupported := func(msg string) error { return e.fail("execution_unsupported", msg, n) }
+	switch n.Kind {
+	case "search":
+		if n.ID == "" || n.Exhaustion == nil {
+			return unsupported("search needs identity and exhaustion result")
+		}
+		if _, ok := n.Exhaustion.Value.(bool); !ok {
+			return unsupported("search exhaustion must be boolean")
+		}
+	case "sequence":
+		if n.Rule == nil || n.Rule.Value != "complete_before_next" {
+			return unsupported("unsupported sequence ordering")
+		}
+	case "traverse":
+		if n.Source == nil || n.Binder == nil || n.Order == nil || n.Order.Value != "increasing_position" {
+			return unsupported("unsupported traversal")
+		}
+		if n.Relative != nil && n.Relative.Relation.Value != "strictly_greater_position_same_source" {
+			return unsupported("unsupported relative-position relation")
+		}
+	case "create_store":
+		if n.Store == nil {
+			return unsupported("missing store declaration")
+		}
+		if n.Store.Type != "sequence<int64>" {
+			return e.fail("execution_deferred", "only collected-sequence storage has a runtime realization", n)
+		}
+		if n.Store.Owner == "" || n.Store.Initial.Value != "empty" || n.Store.Update.Value != "append_all_occurrences" || n.Store.Lifetime.Value != "private_until_check_returns" {
+			return unsupported("unsupported collected-sequence policy")
+		}
+	case "insert":
+		if n.Source == nil || n.Left == nil || n.Rule == nil || n.Rule.Value != "synchronous_before_advance" {
+			return unsupported("unsupported insertion")
+		}
+	case "equality":
+		if n.Left == nil || n.Right == nil || n.Rule == nil || n.Rule.Value != "exact_int64" {
+			return unsupported("unsupported comparison")
+		}
+	case "branch":
+		if n.Test == nil || n.Then == nil {
+			return unsupported("branch requires a test and true path")
+		}
+	case "stop":
+		if n.Target == "" || n.Value == nil {
+			return unsupported("stop needs target and result")
+		}
+	case "definition_instance":
+		if n.Instance == nil || len(n.Items) != 1 {
+			return unsupported("definition instance requires one resolved body")
+		}
+	case "membership":
+		if n.ID == "" || n.Implementation == nil || n.Implementation.Kind != "composed" || len(n.Items) != 1 {
+			return unsupported("membership requires a composed body")
+		}
+	default:
+		return unsupported("unsupported node kind: " + n.Kind)
+	}
+	for i, child := range n.Items {
+		if err := e.preflight(child, fmt.Sprintf("%s.items[%d]", path, i)); err != nil {
+			return err
+		}
+	}
+	for _, child := range []struct {
+		name string
+		node *Node
+	}{{"test", n.Test}, {"then", n.Then}, {"else", n.Else}} {
+		if child.node != nil {
+			if err := e.preflight(child.node, path+"."+child.name); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+func (e *evaluator) scalar(ref *Reference, env *activation, n *Node) (TraceOperand, error) {
+	if ref == nil {
+		return TraceOperand{}, e.fail("execution_state", "missing scalar reference", n)
+	}
+	v, ok := env.lookup(ref.ID)
+	if !ok || !v.scalar {
+		return TraceOperand{}, e.fail("execution_state", "unbound integer reference: "+ref.ID, n)
+	}
+	operand := TraceOperand{Reference: ref.ID, Value: v.integer, Position: v.position}
+	if v.sequence != nil {
+		operand.Source = v.sequence.id
+		operand.SourceActivation = v.sequence.activation
+	}
+	return operand, nil
+}
+func (e *evaluator) source(ref *Reference, env *activation, n *Node) (*runtimeSequence, error) {
+	if ref == nil {
+		return nil, e.fail("execution_state", "missing sequence reference", n)
+	}
+	v, ok := env.lookup(ref.ID)
+	if !ok || v.sequence == nil || v.scalar {
+		return nil, e.fail("execution_state", "unbound sequence reference: "+ref.ID, n)
+	}
+	return v.sequence, nil
+}
+func (e *evaluator) unitItems(items []*Node, env *activation, owner *Node) (flow, error) {
+	for _, child := range items {
+		out, err := e.eval(child, env)
+		if err != nil || out.kind == targetedStop {
+			return out, err
+		}
+		if out.kind != continuation {
+			return flow{}, e.fail("execution_state", "activity returned a boolean where continuation was required", owner)
+		}
+	}
+	return flow{}, nil
+}
+func (e *evaluator) scoped(n *Node, parent *activation, id uint64, composed bool) (out flow, err error) {
+	frame := &activation{parent: parent, values: map[string]cell{}, search: n.ID, id: id}
+	e.emit(n, id, TraceEvent{Kind: "search_enter"})
+	defer func() {
+		for _, store := range frame.owned {
+			delete(frame.values, store.id)
+			store.values = nil
+			e.emit(store.declaration, store.activation, TraceEvent{Kind: "store_release", Source: store.id, SourceActivation: store.activation, Target: n.ID, TargetActivation: id})
+		}
+		event := TraceEvent{Kind: "search_complete"}
+		if err != nil {
+			event.Reason = "error"
+		} else if out.kind == booleanResult {
+			event.Result = boolValue(out.value)
+			event.Reason = "return"
+		} else {
+			event.Reason = "propagated_stop"
+		}
+		e.emit(n, id, event)
+	}()
+	if composed {
+		out, err = e.eval(n.Items[0], frame)
+	} else {
+		out, err = e.unitItems(n.Items, frame, n)
+	}
+	if err != nil {
+		return out, err
+	}
+	if out.kind == targetedStop {
+		if out.target == frame {
+			return flow{kind: booleanResult, value: out.value}, nil
+		}
+		return out, nil
+	}
+	if composed {
+		if out.kind != booleanResult {
+			return flow{}, e.fail("execution_state", "composed membership body must return boolean", n)
+		}
+		return out, nil
+	}
+	return flow{kind: booleanResult, value: n.Exhaustion.Value.(bool)}, nil
+}
+func (e *evaluator) eval(n *Node, env *activation) (flow, error) {
+	if err := e.charge(n); err != nil {
+		return flow{}, err
+	}
+	e.next++
+	id := e.next
+	switch n.Kind {
+	case "search":
+		return e.scoped(n, env, id, false)
+	case "membership":
+		return e.scoped(n, env, id, true)
+	case "sequence":
+		return e.unitItems(n.Items, env, n)
+	case "definition_instance":
+		e.emit(n, id, TraceEvent{Kind: "definition_enter", Definition: n.Instance.Definition})
+		frame := &activation{parent: env, values: map[string]cell{}, id: id}
+		out, err := e.eval(n.Items[0], frame)
+		event := TraceEvent{Kind: "definition_return", Definition: n.Instance.Definition}
+		if err != nil {
+			event.Reason = "error"
+		} else if out.kind == booleanResult {
+			event.Result = boolValue(out.value)
+		} else if out.kind == targetedStop {
+			event.Reason = "propagated_stop"
+		} else {
+			err = e.fail("execution_state", "definition body must return boolean", n)
+			event.Reason = "error"
+		}
+		e.emit(n, id, event)
+		return out, err
+	case "traverse":
+		src, err := e.source(n.Source, env, n)
+		if err != nil {
+			return flow{}, err
+		}
+		start := 0
+		if n.Relative != nil {
+			earlier, ok := env.lookup(n.Relative.Earlier)
+			if !ok || earlier.position == nil || earlier.sequence != src {
+				return flow{}, e.fail("execution_state", "relative traversal lacks earlier occurrence of same source", n)
+			}
+			start = *earlier.position + 1
+		}
+		frame := &activation{parent: env, values: map[string]cell{}, id: id}
+		length := len(src.values)
+		for i := start; i < length; i++ {
+			if err := e.charge(n); err != nil {
+				return flow{}, err
+			}
+			v := src.values[i]
+			frame.values[n.Binder.ID] = cell{integer: v, scalar: true, sequence: src, position: position(i)}
+			e.emit(n, id, TraceEvent{Kind: "visit", Source: src.id, SourceActivation: src.activation, Position: position(i), Value: intValue(v)})
+			out, err := e.unitItems(n.Items, frame, n)
+			if err != nil || out.kind == targetedStop {
+				return out, err
+			}
+		}
+		return flow{}, nil
+	case "create_store":
+		owner := env.target(n.Store.Owner)
+		if owner == nil {
+			return flow{}, e.fail("execution_state", "store owner search is not active", n)
+		}
+		if _, exists := owner.values[n.Store.ID]; exists {
+			return flow{}, e.fail("execution_state", "store declaration already active in owning scope", n)
+		}
+		store := &runtimeSequence{id: n.Store.ID, activation: id, mutable: true, declaration: n}
+		owner.values[store.id] = cell{sequence: store}
+		owner.owned = append(owner.owned, store)
+		e.emit(n, id, TraceEvent{Kind: "store_create", Source: store.id, SourceActivation: id, Target: owner.search, TargetActivation: owner.id})
+		return flow{}, nil
+	case "insert":
+		store, err := e.source(n.Source, env, n)
+		if err != nil {
+			return flow{}, err
+		}
+		if !store.mutable {
+			return flow{}, e.fail("execution_state", "cannot mutate an input sequence", n)
+		}
+		value, err := e.scalar(n.Left, env, n)
+		if err != nil {
+			return flow{}, err
+		}
+		at := len(store.values)
+		store.values = append(store.values, value.Value)
+		e.emit(n, id, TraceEvent{Kind: "insert", Source: store.id, SourceActivation: store.activation, Position: position(at), Value: intValue(value.Value)})
+		return flow{}, nil
+	case "equality":
+		left, err := e.scalar(n.Left, env, n)
+		if err != nil {
+			return flow{}, err
+		}
+		right, err := e.scalar(n.Right, env, n)
+		if err != nil {
+			return flow{}, err
+		}
+		result := left.Value == right.Value
+		e.emit(n, id, TraceEvent{Kind: "equality", Left: &left, Right: &right, Result: boolValue(result)})
+		return flow{kind: booleanResult, value: result}, nil
+	case "branch":
+		condition, err := e.eval(n.Test, env)
+		if err != nil || condition.kind == targetedStop {
+			return condition, err
+		}
+		if condition.kind != booleanResult {
+			return flow{}, e.fail("execution_state", "branch condition is not boolean", n)
+		}
+		child := n.Else
+		if condition.value {
+			child = n.Then
+		}
+		if child == nil {
+			return flow{}, nil
+		}
+		return e.eval(child, env)
+	case "stop":
+		target := env.target(n.Target)
+		if target == nil {
+			return flow{}, e.fail("execution_state", "stop target is not active: "+n.Target, n)
+		}
+		e.emit(n, id, TraceEvent{Kind: "stop", Target: n.Target, TargetActivation: target.id, Result: boolValue(*n.Value)})
+		return flow{kind: targetedStop, value: *n.Value, target: target}, nil
+	default:
+		return flow{}, e.fail("execution_unsupported", "unsupported executable node", n)
+	}
+}

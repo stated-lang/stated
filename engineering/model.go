@@ -1,5 +1,5 @@
-// Package engineering resolves a bounded controlled language into composition data.
-// It does not execute that data or share checkpoint 1's expression interpreter.
+// Package engineering resolves controlled descriptions and interprets supported
+// compositions. It does not share checkpoint 1's expression interpreter.
 package engineering
 
 type Span struct {
