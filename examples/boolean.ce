@@ -1,0 +1,8 @@
+define `decision` accepting () returning boolean.
+Its result is the result of `choose boolean` with (the result of `enabled` with (), true, false).
+
+define `choose boolean` accepting (`condition` as boolean, `first` as boolean, `second` as boolean) returning boolean.
+Its result is if `condition` then `first` otherwise `second`.
+
+define `enabled` accepting () returning boolean.
+Its result is true.

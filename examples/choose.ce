@@ -1,0 +1,5 @@
+define `choose integer` accepting (`condition` as boolean, `first` as integer, `second` as integer) returning integer.
+Its result is if `condition` then `first` otherwise `second`.
+
+define `choose among three` accepting (`prefer first` as boolean, `prefer second` as boolean, `first` as integer, `second` as integer, `third` as integer) returning integer.
+Its result is the result of `choose integer` with (`prefer first`, `first`, the result of `choose integer` with (`prefer second`, `second`, `third`)).
