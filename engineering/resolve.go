@@ -10,17 +10,28 @@ type resolver struct {
 	next       int
 	completed  []*Store
 	maintained []*Store
+	library    *definitionLibrary
 }
 
 func Compile(source string, context Context, vocabulary Vocabulary, profile Profile) (*Composition, error) {
 	if e := validate(vocabulary, profile, context); e != nil {
 		return nil, e
 	}
+	library, e := newDefinitionLibrary(vocabulary, profile)
+	if e != nil {
+		return nil, e
+	}
+	if e = library.checkAll(); e != nil {
+		return nil, e
+	}
+	return compileSource(source, context, vocabulary, profile, library)
+}
+func compileSource(source string, context Context, vocabulary Vocabulary, profile Profile, library *definitionLibrary) (*Composition, error) {
 	raw, e := parse(source, vocabulary, context)
 	if e != nil {
 		return nil, e
 	}
-	r := &resolver{v: vocabulary, profile: profile, context: context, out: &Composition{Version: "engineering-composition-v1", Vocabulary: vocabulary.ID, Profile: profile.ID, Inputs: context.Inputs, Commitments: map[string]Commitment{}, Policies: []SelectedPolicy{}}}
+	r := &resolver{library: library, v: vocabulary, profile: profile, context: context, out: &Composition{Version: "engineering-composition-v1", Vocabulary: vocabulary.ID, Profile: profile.ID, Inputs: context.Inputs, Commitments: map[string]Commitment{}, Policies: []SelectedPolicy{}}}
 	for _, key := range []string{"input_preservation", "resources"} {
 		r.out.Commitments[key] = r.defaultChoice(key)
 	}
@@ -107,7 +118,7 @@ func (r *resolver) policy(kind string) (Policy, Origin) {
 }
 func (r *resolver) create(kind string, o Origin) (*Store, *Node) {
 	p, selection := r.policy(kind)
-	s := &Store{ID: r.id("store"), Type: kind + "<int64>", Storage: Commitment{p.ID, selection}, Lookup: Commitment{p.Lookup, Origin{Kind: "profile", Path: r.profile.ID + ".policies." + p.ID + ".lookup"}}, Initial: Commitment{"empty", r.meaning("accumulate")}, Lifetime: r.defaultChoice("store_lifetime"), Update: Commitment{p.Choices["insert"], Origin{Kind: "profile", Path: r.profile.ID + ".policies." + p.ID + ".choices.insert"}}, Origin: o}
+	s := &Store{Owner: "check", ID: r.id("store"), Type: kind + "<int64>", Storage: Commitment{p.ID, selection}, Lookup: Commitment{p.Lookup, Origin{Kind: "profile", Path: r.profile.ID + ".policies." + p.ID + ".lookup"}}, Initial: Commitment{"empty", r.meaning("accumulate")}, Lifetime: r.defaultChoice("store_lifetime"), Update: Commitment{p.Choices["insert"], Origin{Kind: "profile", Path: r.profile.ID + ".policies." + p.ID + ".choices.insert"}}, Origin: o}
 	n := unit("create_store", o)
 	n.Store = s
 	return s, n
@@ -153,20 +164,27 @@ func (r *resolver) membership(value Reference, s *Store, t *rawTest) (*Node, err
 		n.Origins = append(n.Origins, t.lookup.origin, vo(t.lookup.term))
 		n.Lookup = &Commitment{pol.Lookup, t.lookup.origin}
 	}
-	if pol.Lookup == "linear" {
-		src := *n.Source
-		order := Origin{Kind: "profile", Path: r.profile.ID + ".policies." + pol.ID + ".choices.lookup_order"}
-		tr, item := r.traverse(src, t.origin, &order)
-		cmp := equality(value, item, t.origin, r.meaning("equality"))
-		branch := unit("branch", t.origin)
-		branch.Test = cmp
-		branch.Then = r.stop(sid, t.origin)
-		tr.Items = []*Node{branch}
-		n.Items = []*Node{tr}
-	} else {
+	impl := pol.Realization
+	if t.lookup != nil && t.lookup.term.Realization != nil {
+		impl = *t.lookup.term.Realization
+	}
+	n.Implementation = &impl
+	n.Contract = &Commitment{"body_conformance_trusted_not_proved", vo(t.term)}
+	switch impl.Kind {
+	case "composed":
+		body, err := r.instantiate(impl, map[string]Reference{"value": value, "store": *n.Source}, t.origin)
+		if err != nil {
+			return nil, err
+		}
+		n.Items = []*Node{body}
+	case "deferred":
+		n.Contract = &Commitment{"abstract_contract_realization_explicitly_deferred", vo(t.term)}
 		n.Deferred = true
 		n.Rule = &Commitment{"policy_lookup_contract_only", Origin{Kind: "profile", Path: r.profile.ID + ".policies." + pol.ID + ".deferred"}}
+	default:
+		return nil, metadataError("realization", "lookup must select composed or explicitly deferred meaning")
 	}
+
 	return n, nil
 }
 func storeKind(s *Store) string {

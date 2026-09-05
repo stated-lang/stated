@@ -31,6 +31,9 @@ func config(t *testing.T, context string) (Context, Vocabulary, Profile) {
 			t.Fatal(e)
 		}
 	}
+	if e := LoadDefinitionSources(&v, "testdata"); e != nil {
+		t.Fatal(e)
+	}
 	return c, v, p
 }
 func compileFixture(t *testing.T, name, context string) *Composition {
@@ -94,9 +97,14 @@ func TestApprovedStructures(t *testing.T) {
 				t.Fatal("hash body must remain deferred")
 			}
 		} else {
-			inner := b.Test.Items[0]
-			if inner.Kind != "traverse" || inner.Source.ID != s.ID || inner.Items[0].Test.Kind != "equality" || inner.Items[0].Then.Target != b.Test.ID {
-				t.Fatal("linear membership must compose traversal/equality/local stopping")
+			instance := b.Test.Items[0]
+			if instance.Kind != "definition_instance" {
+				t.Fatal("linear lookup must instantiate a source definition")
+			}
+			body := instance.Items[0]
+			inner := body.Items[0].Items[0]
+			if inner.Kind != "traverse" || inner.Source.ID != s.ID || inner.Items[0].Test.Kind != "equality" || inner.Items[0].Then.Target != body.ID || body.ID == "check" {
+				t.Fatal("source-defined membership must preserve traversal/equality/local stopping")
 			}
 		}
 	}
@@ -355,7 +363,11 @@ func TestDeterministicJSONAndOrigins(t *testing.T) {
 				if kind == "source" {
 					span := x["span"].(map[string]any)
 					start, end := int(span["start"].(float64)), int(span["end"].(float64))
-					if start < 0 || end <= start || end > len(source) {
+					originSource := source
+					if path, ok := x["path"].(string); ok && path != "" {
+						originSource = v.Sources[path]
+					}
+					if start < 0 || end <= start || end > len(originSource) {
 						t.Fatalf("bad span %v", span)
 					}
 				} else if x["path"] == nil {

@@ -7,6 +7,7 @@ import (
 	"flag"
 	"io"
 	"os"
+	"path/filepath"
 
 	"defdesc2/engineering"
 )
@@ -46,6 +47,9 @@ func run(args []string, out, errout io.Writer) int {
 		if e = engineering.Decode(b, input.dst); e != nil {
 			return report(&engineering.Diagnostic{Category: "metadata", Message: e.Error(), At: engineering.Origin{Kind: "metadata", Path: input.path}})
 		}
+	}
+	if e := engineering.LoadDefinitionSources(&v, filepath.Dir(*vocab)); e != nil {
+		return report(e)
 	}
 	b, e := os.ReadFile(*source)
 	if e != nil {

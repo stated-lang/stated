@@ -325,7 +325,21 @@
           "type": "boolean"
         }
       ],
-      "definition": "Compare in increasing position order; stop this membership search at first equality, else false at exhaustion."
+      "definition": "Compare in increasing position order; stop this membership search at first equality, else false at exhaustion.",
+      "realization": {
+        "kind": "composed",
+        "definition": "integer-sequence-membership",
+        "bindings": [
+          {
+            "formal": "candidate",
+            "actual": "value"
+          },
+          {
+            "formal": "input",
+            "actual": "store"
+          }
+        ]
+      }
     },
     {
       "id": "element",
@@ -514,6 +528,31 @@
         }
       ],
       "definition": "Later means strictly greater position in the same sequence: no self-pairs or reversed pairs."
+    }
+  ],
+  "definitions": [
+    {
+      "id": "integer-sequence-membership",
+      "participants": [
+        {
+          "id": "candidate",
+          "forms": [
+            "the candidate"
+          ],
+          "type": "int64",
+          "access": "value"
+        },
+        {
+          "id": "input",
+          "forms": [
+            "the input sequence"
+          ],
+          "type": "sequence<int64>",
+          "access": "read_only"
+        }
+      ],
+      "result": "boolean",
+      "body_file": "../definitions/linear-membership.txt"
     }
   ]
 }

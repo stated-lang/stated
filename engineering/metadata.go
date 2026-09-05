@@ -37,17 +37,21 @@ type Term struct {
 	Participants []Participant `json:"participants"`
 	Definition   string        `json:"definition"`
 	Scope        string        `json:"scope,omitempty"`
+	Realization  *Realization  `json:"realization,omitempty"`
 }
 type Vocabulary struct {
-	ID    string `json:"id"`
-	Terms []Term `json:"terms"`
+	ID          string            `json:"id"`
+	Terms       []Term            `json:"terms"`
+	Definitions []Definition      `json:"definitions,omitempty"`
+	Sources     map[string]string `json:"-"`
 }
 type Policy struct {
-	ID       string            `json:"id"`
-	Storage  string            `json:"storage"`
-	Lookup   string            `json:"lookup"`
-	Choices  map[string]string `json:"choices"`
-	Deferred []string          `json:"deferred"`
+	ID          string            `json:"id"`
+	Storage     string            `json:"storage"`
+	Lookup      string            `json:"lookup"`
+	Choices     map[string]string `json:"choices"`
+	Deferred    []string          `json:"deferred"`
+	Realization Realization       `json:"realization"`
 }
 type Profile struct {
 	ID       string            `json:"id"`
@@ -164,6 +168,9 @@ func validate(v Vocabulary, p Profile, c Context) error {
 			}
 		} else if t.Scope != "" {
 			return metadataError(path, "scope only belongs to a store reference")
+		}
+		if t.Realization != nil && t.Category != "lookup" {
+			return metadataError(path, "only lookup terms select realizations in this checkpoint")
 		}
 		operations[t.Category+"/"+t.Operation] = true
 		f, ok := frames[t.Category][t.Operation]

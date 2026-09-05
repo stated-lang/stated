@@ -32,7 +32,10 @@
         "compositional_construction",
         "memory_layout",
         "backend_realization"
-      ]
+      ],
+      "realization": {
+        "kind": "deferred"
+      }
     },
     {
       "id": "collected-integer-sequence",
@@ -46,7 +49,21 @@
       "deferred": [
         "physical_storage",
         "backend_realization"
-      ]
+      ],
+      "realization": {
+        "kind": "composed",
+        "definition": "integer-sequence-membership",
+        "bindings": [
+          {
+            "formal": "candidate",
+            "actual": "value"
+          },
+          {
+            "formal": "input",
+            "actual": "store"
+          }
+        ]
+      }
     }
   ]
 }

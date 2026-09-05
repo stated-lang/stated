@@ -32,10 +32,11 @@ type Diagnostic struct {
 func (d *Diagnostic) Error() string { return d.Category + ": " + d.Message }
 
 type Reference struct {
-	ID         string `json:"id"`
-	Type       string `json:"type"`
-	Projection string `json:"projection,omitempty"`
-	Origin     Origin `json:"origin"`
+	ID         string   `json:"id"`
+	Type       string   `json:"type"`
+	Projection string   `json:"projection,omitempty"`
+	Origin     Origin   `json:"origin"`
+	Via        []Origin `json:"via,omitempty"`
 }
 type Binder struct {
 	ID     string `json:"id"`
@@ -48,6 +49,7 @@ type Relative struct {
 }
 type Store struct {
 	ID       string     `json:"id"`
+	Owner    string     `json:"owner"`
 	Type     string     `json:"type"`
 	Storage  Commitment `json:"storage"`
 	Lookup   Commitment `json:"lookup"`
@@ -60,29 +62,32 @@ type Store struct {
 // Node is a closed tagged union constructed only by the resolver. See GRAMMAR.md
 // for each kind's field contract. References and binders carry resolved types.
 type Node struct {
-	Kind       string      `json:"kind"`
-	Type       string      `json:"type"`
-	ID         string      `json:"id,omitempty"`
-	Origins    []Origin    `json:"origins"`
-	Source     *Reference  `json:"source,omitempty"`
-	Binder     *Binder     `json:"binder,omitempty"`
-	Relative   *Relative   `json:"relative,omitempty"`
-	Order      *Commitment `json:"order,omitempty"`
-	Store      *Store      `json:"store,omitempty"`
-	Items      []*Node     `json:"items,omitempty"`
-	Test       *Node       `json:"test,omitempty"`
-	Then       *Node       `json:"then,omitempty"`
-	Else       *Node       `json:"else,omitempty"`
-	Left       *Reference  `json:"left,omitempty"`
-	Right      *Reference  `json:"right,omitempty"`
-	Target     string      `json:"target,omitempty"`
-	Value      *bool       `json:"value,omitempty"`
-	Lookup     *Commitment `json:"lookup,omitempty"`
-	Policy     string      `json:"policy,omitempty"`
-	Deferred   bool        `json:"deferred,omitempty"`
-	Success    *Commitment `json:"success,omitempty"`
-	Exhaustion *Commitment `json:"exhaustion,omitempty"`
-	Rule       *Commitment `json:"rule,omitempty"`
+	Kind           string         `json:"kind"`
+	Type           string         `json:"type"`
+	ID             string         `json:"id,omitempty"`
+	Origins        []Origin       `json:"origins"`
+	Source         *Reference     `json:"source,omitempty"`
+	Binder         *Binder        `json:"binder,omitempty"`
+	Relative       *Relative      `json:"relative,omitempty"`
+	Order          *Commitment    `json:"order,omitempty"`
+	Store          *Store         `json:"store,omitempty"`
+	Items          []*Node        `json:"items,omitempty"`
+	Test           *Node          `json:"test,omitempty"`
+	Then           *Node          `json:"then,omitempty"`
+	Else           *Node          `json:"else,omitempty"`
+	Left           *Reference     `json:"left,omitempty"`
+	Right          *Reference     `json:"right,omitempty"`
+	Target         string         `json:"target,omitempty"`
+	Value          *bool          `json:"value,omitempty"`
+	Lookup         *Commitment    `json:"lookup,omitempty"`
+	Policy         string         `json:"policy,omitempty"`
+	Deferred       bool           `json:"deferred,omitempty"`
+	Success        *Commitment    `json:"success,omitempty"`
+	Exhaustion     *Commitment    `json:"exhaustion,omitempty"`
+	Rule           *Commitment    `json:"rule,omitempty"`
+	Instance       *Instantiation `json:"instance,omitempty"`
+	Implementation *Realization   `json:"implementation,omitempty"`
+	Contract       *Commitment    `json:"contract,omitempty"`
 }
 type Outcome struct {
 	Property     string      `json:"property"`
