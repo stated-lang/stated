@@ -29,6 +29,7 @@ type Participant struct {
 	Type string `json:"type"`
 }
 type Term struct {
+	ResultForms  []string      `json:"result_forms,omitempty"`
 	ID           string        `json:"id"`
 	Canonical    string        `json:"canonical"`
 	Forms        []string      `json:"forms"`
@@ -63,6 +64,7 @@ type Profile struct {
 // Frames seal the semantic operations and categories, not technical spellings.
 // The manifest supplies all admitted spellings; no executable callbacks exist.
 var frames = map[string]map[string][]Participant{
+	"sequence_concept":    {"produce": {{"source", "sequence<int64>"}, {"result", "sequence<int64>"}}},
 	"retention_reference": {"sequence": {{"store", "sequence<int64>"}}},
 	"production":          {"produce": {{"source", "sequence<int64>"}, {"result", "sequence<int64>"}}},
 	"retention":           {"retain": {{"value", "int64"}, {"store", "sequence<int64>"}}},
@@ -174,8 +176,23 @@ func validate(v Vocabulary, p Profile, c Context) error {
 		} else if t.Scope != "" {
 			return metadataError(path, "scope only belongs to a store reference")
 		}
-		if t.Realization != nil && t.Category != "lookup" {
-			return metadataError(path, "only lookup terms select realizations in this checkpoint")
+		if t.Realization != nil && t.Category != "lookup" && t.Category != "sequence_concept" {
+			return metadataError(path, "only lookup and sequence concept terms select realizations")
+		}
+		if t.Category == "sequence_concept" {
+			if t.Realization == nil || t.Realization.Kind != "composed" || len(t.ResultForms) == 0 {
+				return metadataError(path, "sequence concept needs a source realization and result reference forms")
+			}
+			seen := map[string]bool{}
+			for _, form := range t.ResultForms {
+				key, err := phraseKey(form)
+				if err != nil || seen[key] {
+					return metadataError(path, "invalid or duplicate result reference form")
+				}
+				seen[key] = true
+			}
+		} else if len(t.ResultForms) != 0 {
+			return metadataError(path, "result forms only belong to sequence concepts")
 		}
 		operations[t.Category+"/"+t.Operation] = true
 		f, ok := frames[t.Category][t.Operation]
@@ -209,7 +226,7 @@ func validate(v Vocabulary, p Profile, c Context) error {
 	required := []string{}
 	for category, ops := range frames {
 		// Collection vocabulary is opt-in; historical manifests remain valid.
-		if category == "production" || category == "retention" || category == "absence" || category == "retention_reference" {
+		if category == "sequence_concept" || category == "production" || category == "retention" || category == "absence" || category == "retention_reference" {
 			continue
 		}
 		for op := range ops {

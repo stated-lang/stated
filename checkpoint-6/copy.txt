@@ -1,0 +1,1 @@
+Determine whether the candidate belongs to a copy of the input sequence by searching that copy in encounter order for a value equal to the candidate. Stop at the first matching value.

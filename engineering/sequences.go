@@ -1,0 +1,163 @@
+package engineering
+
+// A sequence expression is either an ordinary context reference (rawRef.ids),
+// a concept followed by its source, or an explicit reference to a visible result.
+// Nested operands do not export their own result into the enclosing discourse.
+type rawSequence struct {
+	concept        *termUse
+	source         rawRef
+	referenceTerms []string
+}
+
+func (p *parser) sequenceRef(group bool) rawRef {
+	if p.err != nil {
+		return rawRef{origin: p.at()}
+	}
+	start := p.pos
+	// Select by admitted phrases, never by type or textual proximity. Competing
+	// input/concept/reference phrases are rejected rather than given precedence.
+	type choice struct {
+		ref     rawRef
+		end     int
+		concept *termUse
+	}
+	choices := []choice{}
+	for _, in := range p.c.Inputs {
+		for _, form := range in.Forms {
+			p.pos = start
+			if p.eat(form) {
+				choices = append(choices, choice{ref: rawRef{text: form, origin: p.span(start), ids: []string{in.ID}}, end: p.pos})
+			}
+		}
+	}
+	if group {
+		for _, g := range p.c.Groups {
+			p.pos = start
+			if p.eat(g.Form) {
+				choices = append(choices, choice{ref: rawRef{text: g.Form, origin: p.span(start), ids: g.Inputs}, end: p.pos})
+			}
+		}
+	}
+	// Identical result phrases across concepts select a candidate family; the
+	// resolver requires exactly one visible result in that family.
+	refs := map[string]int{}
+	for _, term := range p.v.Terms {
+		if term.Category != "sequence_concept" {
+			continue
+		}
+		for _, form := range term.Forms {
+			p.pos = start
+			if p.eat(form) {
+				choices = append(choices, choice{concept: &termUse{term, p.span(start)}, end: p.pos})
+			}
+		}
+		for _, form := range term.ResultForms {
+			p.pos = start
+			if !p.eat(form) {
+				continue
+			}
+			key, _ := phraseKey(form)
+			if index, ok := refs[key]; ok {
+				choices[index].ref.expr.referenceTerms = append(choices[index].ref.expr.referenceTerms, term.ID)
+			} else {
+				refs[key] = len(choices)
+				choices = append(choices, choice{ref: rawRef{text: form, origin: p.span(start), expr: &rawSequence{referenceTerms: []string{term.ID}}}, end: p.pos})
+			}
+		}
+	}
+	p.pos = start
+	if len(choices) != 1 {
+		p.fail("reference", "sequence participant needs exactly one admitted input, concept, or result phrase", p.tokens[start].text, p.at())
+		return rawRef{origin: p.at()}
+	}
+	c := choices[0]
+	p.pos = c.end
+	if c.concept == nil {
+		return c.ref
+	}
+	source := p.sequenceRef(false)
+	return rawRef{text: c.concept.term.Canonical, origin: p.span(start), expr: &rawSequence{concept: c.concept, source: source}}
+}
+
+type sequenceBinding struct {
+	producer *Node
+	binder   Binder
+}
+type visibleSequence struct {
+	term string
+	ref  Reference
+}
+
+func (r *resolver) participant(raw rawRef, want string) (Reference, error) {
+	if raw.expr == nil {
+		return r.input(raw, want)
+	}
+	if want != "sequence<int64>" {
+		return Reference{}, &Diagnostic{Category: "type", Message: "sequence expression cannot supply " + want, At: raw.origin}
+	}
+	x := raw.expr
+	if x.concept == nil {
+		candidates := []Reference{}
+		for _, visible := range r.visibleSequences {
+			for _, term := range x.referenceTerms {
+				if visible.term == term {
+					candidates = append(candidates, visible.ref)
+					break
+				}
+			}
+		}
+		if len(candidates) != 1 {
+			d := &Diagnostic{Category: "reference", Message: "result reference requires exactly one visible result admitted by its concept", Reference: raw.text, At: raw.origin}
+			for _, candidate := range candidates {
+				d.Candidates = append(d.Candidates, Candidate{candidate.ID, candidate.Origin})
+			}
+			return Reference{}, d
+		}
+		ref := candidates[0]
+		ref.Via = append(append([]Origin{}, ref.Via...), ref.Origin)
+		ref.Origin = raw.origin
+		return ref, nil
+	}
+	src, err := r.participant(x.source, "sequence<int64>")
+	if err != nil {
+		return Reference{}, err
+	}
+	producer, err := r.instantiate(*x.concept.term.Realization, map[string]Reference{"source": src}, x.concept.origin)
+	if err != nil {
+		return Reference{}, err
+	}
+	producer.Origins = append(producer.Origins, vo(x.concept.term))
+	binder := Binder{ID: r.id("result"), Type: "sequence<int64>", Origin: raw.origin}
+	r.sequenceBindings = append(r.sequenceBindings, sequenceBinding{producer, binder})
+	return Reference{ID: binder.ID, Type: binder.Type, Origin: raw.origin, Via: []Origin{vo(x.concept.term)}}, nil
+}
+
+// Bind from the inside out so that evaluation runs sources before their users.
+// No runtime cache or second evaluation is introduced for reference reuse.
+func (r *resolver) bindSequences(bindings []sequenceBinding, consumer *Node) (*Node, error) {
+	var err error
+	for i := len(bindings) - 1; i >= 0; i-- {
+		b := bindings[i]
+		consumer, err = r.consumeResult(b.producer, b.binder, consumer, b.binder.Origin)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return consumer, nil
+}
+func (r *resolver) finishSequenceActivity(seq *Node, start int) error {
+	if len(r.sequenceBindings) == 0 {
+		return nil
+	}
+	activity := unit("sequence", seq.Origins[0])
+	phase := r.defaultChoice("phase_order")
+	activity.Rule = &phase
+	activity.Items = append([]*Node{}, seq.Items[start:]...)
+	bound, err := r.bindSequences(r.sequenceBindings, activity)
+	if err != nil {
+		return err
+	}
+	r.sequenceBindings = nil
+	seq.Items = append(seq.Items[:start], bound)
+	return nil
+}

@@ -110,6 +110,20 @@ func newDefinitionLibrary(v Vocabulary, p Profile) (*definitionLibrary, error) {
 	}
 	for _, term := range v.Terms {
 		if term.Realization != nil {
+			if term.Category == "sequence_concept" {
+				x := *term.Realization
+				d, ok := l.definitions[x.Definition]
+				if !ok {
+					return nil, definitionError("definition", x.Definition, "missing referenced definition")
+				}
+				if d.Result != "sequence<int64>" || len(d.Participants) != 1 || d.Participants[0].Type != "sequence<int64>" || d.Participants[0].Access != "read_only" {
+					return nil, definitionError("definition_type", d.ID, "sequence concept requires one read-only integer sequence and a sequence result")
+				}
+				if _, err := l.bind(x, map[string]Reference{"source": {ID: "frame:source", Type: "sequence<int64>"}}); err != nil {
+					return nil, err
+				}
+				continue
+			}
 			if err := l.checkRealization(*term.Realization, "sequence<int64>"); err != nil {
 				return nil, err
 			}

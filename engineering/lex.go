@@ -46,6 +46,7 @@ type termUse struct {
 	origin Origin
 }
 type rawRef struct {
+	expr      *rawSequence
 	text      string
 	origin    Origin
 	ids       []string
@@ -161,7 +162,7 @@ func (p *parser) ref(group bool) rawRef {
 		for _, form := range in.Forms {
 			p.pos = start
 			if p.eat(form) {
-				matches = append(matches, rawRef{form, p.span(start), []string{in.ID}, "", ""})
+				matches = append(matches, rawRef{text: form, origin: p.span(start), ids: []string{in.ID}})
 				ends = append(ends, p.pos)
 			}
 		}
@@ -170,7 +171,7 @@ func (p *parser) ref(group bool) rawRef {
 		for _, g := range p.c.Groups {
 			p.pos = start
 			if p.eat(g.Form) {
-				matches = append(matches, rawRef{g.Form, p.span(start), g.Inputs, "", ""})
+				matches = append(matches, rawRef{text: g.Form, origin: p.span(start), ids: g.Inputs})
 				ends = append(ends, p.pos)
 			}
 		}
@@ -196,7 +197,7 @@ func (p *parser) storeRef() rawRef {
 	if u == nil {
 		return rawRef{origin: p.at()}
 	}
-	return rawRef{u.term.Canonical, u.origin, nil, u.term.Operation, u.term.Scope}
+	return rawRef{text: u.term.Canonical, origin: u.origin, storeKind: u.term.Operation, scope: u.term.Scope}
 }
 func (p *parser) order() *Origin {
 	start := p.pos
@@ -222,9 +223,9 @@ func parse(source string, v Vocabulary, c Context) (*rawDocument, error) {
 			d.outcome = t.term
 		}
 		p.need("in")
-		d.inputs = append(d.inputs, p.ref(false))
+		d.inputs = append(d.inputs, p.sequenceRef(false))
 	} else if p.eat("Determine whether") {
-		r := p.ref(true)
+		r := p.sequenceRef(true)
 		d.inputs = append(d.inputs, r)
 		if len(r.ids) == 2 {
 			t := p.term("outcome_binary", true)
@@ -232,7 +233,7 @@ func parse(source string, v Vocabulary, c Context) (*rawDocument, error) {
 				d.outcome = t.term
 			}
 		} else if p.eat("and") {
-			d.inputs = append(d.inputs, p.ref(false))
+			d.inputs = append(d.inputs, p.sequenceRef(false))
 			t := p.term("outcome_binary", true)
 			if t != nil {
 				d.outcome = t.term
@@ -242,7 +243,7 @@ func parse(source string, v Vocabulary, c Context) (*rawDocument, error) {
 			if t != nil {
 				d.outcome = t.term
 			}
-			d.inputs = append(d.inputs, p.ref(false))
+			d.inputs = append(d.inputs, p.sequenceRef(false))
 		}
 	} else {
 		p.fail("syntax", "expected an outcome-oriented check", p.tokens[p.pos].text, p.at())
@@ -293,10 +294,10 @@ func (p *parser) activity() *rawActivity {
 			p.need("a")
 			a.storage = p.term("storage", true)
 			p.need("from")
-			a.source = p.ref(false)
+			a.source = p.sequenceRef(false)
 			a.order = p.order()
 		} else {
-			a.source = p.ref(false)
+			a.source = p.sequenceRef(false)
 			p.need("'s")
 			p.term("values", true)
 			a.order = p.order()
@@ -305,7 +306,7 @@ func (p *parser) activity() *rawActivity {
 		a.kind = "traverse"
 		a.term = u.term
 		if !p.matches("from first to last") {
-			a.source = p.ref(false)
+			a.source = p.sequenceRef(false)
 		}
 		a.order = p.order()
 		if p.eat("and keeping previously encountered") {
@@ -400,7 +401,7 @@ func (p *parser) stop(a *rawActivity) {
 func (p *parser) production(u *termUse, start int) (*rawDocument, error) {
 	d := &rawDocument{production: u, outcome: u.term}
 	a := &rawActivity{kind: "produce", term: u.term}
-	a.source = p.ref(false)
+	a.source = p.sequenceRef(false)
 	p.term("values", true)
 	a.order = p.order()
 	p.need("into a fresh")

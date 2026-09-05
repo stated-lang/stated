@@ -3,14 +3,16 @@ package engineering
 import "fmt"
 
 type resolver struct {
-	v          Vocabulary
-	profile    Profile
-	context    Context
-	out        *Composition
-	next       int
-	completed  []*Store
-	maintained []*Store
-	library    *definitionLibrary
+	sequenceBindings []sequenceBinding
+	visibleSequences []visibleSequence
+	v                Vocabulary
+	profile          Profile
+	context          Context
+	out              *Composition
+	next             int
+	completed        []*Store
+	maintained       []*Store
+	library          *definitionLibrary
 }
 
 func Compile(source string, context Context, vocabulary Vocabulary, profile Profile) (*Composition, error) {
@@ -208,6 +210,10 @@ func (r *resolver) resolve(d *rawDocument) error {
 	r.out.Outcome = Outcome{Property: d.outcome.Operation, Origins: []Origin{d.origin, vo(d.outcome)}}
 	flat := []rawRef{}
 	for _, ref := range d.inputs {
+		if ref.expr != nil {
+			flat = append(flat, ref)
+			continue
+		}
 		for _, id := range ref.ids {
 			rr := ref
 			rr.ids = []string{id}
@@ -222,12 +228,17 @@ func (r *resolver) resolve(d *rawDocument) error {
 		if want == "integer_store" {
 			want = "sequence<int64>"
 		}
-		in, e := r.input(ref, want)
+		in, e := r.participant(ref, want)
 		if e != nil {
 			return e
 		}
 		r.out.Outcome.Participants = append(r.out.Outcome.Participants, in)
+		if ref.expr != nil && ref.expr.concept != nil {
+			r.visibleSequences = append(r.visibleSequences, visibleSequence{ref.expr.concept.term.ID, in})
+		}
 	}
+	outcomeBindings := r.sequenceBindings
+	r.sequenceBindings = nil
 	root := r.search("check", d.origin)
 	r.out.Body = root
 	seq := unit("sequence", d.origin)
@@ -235,13 +246,14 @@ func (r *resolver) resolve(d *rawDocument) error {
 	seq.Rule = &phase
 	root.Items = []*Node{seq}
 	for i, a := range d.activities {
+		activityStart := len(seq.Items)
 		r.maintained = nil
 		if a.link != nil {
 			seq.Origins = append(seq.Origins, *a.link)
 		}
 		var src Reference
 		var err error
-		if len(a.source.ids) == 0 {
+		if len(a.source.ids) == 0 && a.source.expr == nil {
 			sources := []Reference{}
 			for _, p := range r.out.Outcome.Participants {
 				if p.Type == "sequence<int64>" {
@@ -253,7 +265,7 @@ func (r *resolver) resolve(d *rawDocument) error {
 			}
 			src = sources[0]
 		} else {
-			src, err = r.input(a.source, "sequence<int64>")
+			src, err = r.participant(a.source, "sequence<int64>")
 			if err != nil {
 				return err
 			}
@@ -277,6 +289,9 @@ func (r *resolver) resolve(d *rawDocument) error {
 			tr.Items = []*Node{r.update(s, v, a.origin)}
 			seq.Items = append(seq.Items, create, tr)
 			r.completed = append(r.completed, s)
+			if err := r.finishSequenceActivity(seq, activityStart); err != nil {
+				return err
+			}
 			continue
 		}
 		if i != len(d.activities)-1 {
@@ -364,16 +379,21 @@ func (r *resolver) resolve(d *rawDocument) error {
 		}
 		step.Items = []*Node{branch}
 		seq.Items = append(seq.Items, tr)
+		if err := r.finishSequenceActivity(seq, activityStart); err != nil {
+			return err
+		}
 	}
 	if len(d.activities) == 0 || d.activities[len(d.activities)-1].kind == "build" {
 		return &Diagnostic{Category: "participant", Message: "check requires a final witness search", At: d.origin}
 	}
-	return nil
+	var err error
+	r.out.Body, err = r.bindSequences(outcomeBindings, root)
+	return err
 }
 
 func (r *resolver) resolveProduction(d *rawDocument) error {
 	a := d.activities[0]
-	src, err := r.input(a.source, "sequence<int64>")
+	src, err := r.participant(a.source, "sequence<int64>")
 	if err != nil {
 		return err
 	}
@@ -409,10 +429,11 @@ func (r *resolver) resolveProduction(d *rawDocument) error {
 	ret := &Node{Kind: "return_value", Type: s.Type, Source: &Reference{ID: s.ID, Type: s.Type, Origin: d.origin},
 		Rule: &Commitment{"copy_on_return", vo(d.production.term)}, Origins: root.Origins}
 	root.Items = []*Node{create, tr, ret}
-	return nil
+	r.out.Body, err = r.bindSequences(r.sequenceBindings, root)
+	return err
 }
 
-// consumeResult is an internal composition relationship, not public prose. The
+// consumeResult lowers the producer-consumer composition relationship. The
 // producer completes once before a fresh read-only binding is visible to consumer.
 // Both definitions still go through instantiate and its signature/source checks.
 func (r *resolver) consumeResult(producer *Node, binder Binder, consumer *Node, use Origin) (*Node, error) {
