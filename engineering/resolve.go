@@ -202,6 +202,9 @@ func (r *resolver) update(s *Store, v Reference, o Origin) *Node {
 	return n
 }
 func (r *resolver) resolve(d *rawDocument) error {
+	if d.production != nil {
+		return r.resolveProduction(d)
+	}
 	r.out.Outcome = Outcome{Property: d.outcome.Operation, Origins: []Origin{d.origin, vo(d.outcome)}}
 	flat := []rawRef{}
 	for _, ref := range d.inputs {
@@ -366,4 +369,55 @@ func (r *resolver) resolve(d *rawDocument) error {
 		return &Diagnostic{Category: "participant", Message: "check requires a final witness search", At: d.origin}
 	}
 	return nil
+}
+
+func (r *resolver) resolveProduction(d *rawDocument) error {
+	a := d.activities[0]
+	src, err := r.input(a.source, "sequence<int64>")
+	if err != nil {
+		return err
+	}
+	if a.storage.term.Operation != "sequence" {
+		return &Diagnostic{Category: "type", Message: "collection production requires sequence storage", At: a.storage.origin}
+	}
+	root := &Node{Kind: "value_scope", Type: "sequence<int64>", ID: r.id("production"), Origins: []Origin{d.origin, vo(d.production.term)}}
+	r.out.Body = root
+	r.out.Outcome = Outcome{Property: "produce", Participants: []Reference{src}, Origins: root.Origins}
+	s, create := r.create("sequence", a.storage.origin)
+	s.Owner = root.ID
+	s.Lifetime = Commitment{"private_until_scope_returns", vo(d.production.term)}
+	root.Rule = &Commitment{"copy_on_return", vo(d.production.term)}
+	tr, value := r.traverse(src, a.origin, a.order)
+	insert := r.update(s, value, d.retention.origin)
+	insert.Origins = append(insert.Origins, vo(d.retention.term))
+	tr.Items = []*Node{insert}
+	if a.test != nil {
+		test, err := r.membership(value, s, a.test)
+		if err != nil {
+			return err
+		}
+		// Absence controls retention by choosing the false membership path.
+		branch := unit("branch", d.retention.origin)
+		branch.Origins = append(branch.Origins, vo(a.test.term))
+		branch.Test = test
+		branch.Then = unit("sequence", d.retention.origin)
+		phase := r.defaultChoice("phase_order")
+		branch.Then.Rule = &phase
+		branch.Else = insert
+		tr.Items = []*Node{branch}
+	}
+	ret := &Node{Kind: "return_value", Type: s.Type, Source: &Reference{ID: s.ID, Type: s.Type, Origin: d.origin},
+		Rule: &Commitment{"copy_on_return", vo(d.production.term)}, Origins: root.Origins}
+	root.Items = []*Node{create, tr, ret}
+	return nil
+}
+
+// consumeResult is an internal composition relationship, not public prose. The
+// producer completes once before a fresh read-only binding is visible to consumer.
+// Both definitions still go through instantiate and its signature/source checks.
+func (r *resolver) consumeResult(producer *Node, binder Binder, consumer *Node, use Origin) (*Node, error) {
+	if producer.Type != binder.Type || binder.Type != "sequence<int64>" {
+		return nil, &Diagnostic{Category: "definition_binding", Message: "returned value cannot satisfy read-only sequence participant", At: use}
+	}
+	return &Node{Kind: "bind_result", Type: consumer.Type, Binder: &binder, Items: []*Node{producer, consumer}, Origins: []Origin{use}}, nil
 }

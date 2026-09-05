@@ -82,8 +82,8 @@ func newDefinitionLibrary(v Vocabulary, p Profile) (*definitionLibrary, error) {
 		if _, exists := l.definitions[d.ID]; exists {
 			return nil, definitionError("definition", d.ID, "duplicate definition identity")
 		}
-		if d.Result != "boolean" {
-			return nil, definitionError("definition_type", d.ID, "this front end resolves boolean description bodies")
+		if d.Result != "boolean" && d.Result != "sequence<int64>" {
+			return nil, definitionError("definition_type", d.ID, "supported results are boolean and sequence<int64>")
 		}
 		c := Context{}
 		for _, f := range d.Participants {
@@ -128,6 +128,9 @@ func (l *definitionLibrary) checkRealization(x Realization, storeType string) er
 		return definitionError("definition", x.Definition, "realization must explicitly be composed or deferred")
 	}
 	_, err := l.bind(x, map[string]Reference{"value": {ID: "frame:value", Type: "int64"}, "store": {ID: "frame:store", Type: storeType}})
+	if err == nil && l.definitions[x.Definition].Result != "boolean" {
+		return definitionError("definition_type", x.Definition, "lookup realization must return boolean")
+	}
 	return err
 }
 func (l *definitionLibrary) checkAll() error {
@@ -179,6 +182,10 @@ func (l *definitionLibrary) compile(id string) (*Composition, error) {
 			}
 		}
 		return nil, err
+	}
+	if out.Body.Type != d.Result {
+		l.state[id] = 0
+		return nil, definitionError("definition_type", id, "declared result "+d.Result+" differs from body result "+out.Body.Type)
 	}
 	qualifyComposition(out, d.BodyFile, d.ID)
 	l.state[id] = 2

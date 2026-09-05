@@ -26,10 +26,29 @@ type ExecutionOptions struct {
 	Trace      bool
 }
 type Execution struct {
-	Result *bool        `json:"result,omitempty"`
-	Steps  uint64       `json:"steps"`
-	Trace  []TraceEvent `json:"trace,omitempty"`
+	// Exactly one result field is non-nil on success; both are nil on error.
+	// Collection owns its mutable API slice independently of inputs/other runs.
+	Result     *bool        `json:"result,omitempty"`
+	Collection *[]int64     `json:"-"`
+	Steps      uint64       `json:"steps"`
+	Trace      []TraceEvent `json:"trace,omitempty"`
 }
+
+// MarshalJSON preserves the boolean wire shape. A sequence has an explicit type
+// tag and an array result, including [] for successful empty production.
+func (x Execution) MarshalJSON() ([]byte, error) {
+	type legacy Execution
+	if x.Collection == nil {
+		return json.Marshal(legacy(x))
+	}
+	return json.Marshal(struct {
+		ResultType string       `json:"result_type"`
+		Result     []int64      `json:"result"`
+		Steps      uint64       `json:"steps"`
+		Trace      []TraceEvent `json:"trace,omitempty"`
+	}{"sequence<int64>", *x.Collection, x.Steps, x.Trace})
+}
+
 type TraceOperand struct {
 	Reference        string `json:"reference"`
 	Value            int64  `json:"value"`
@@ -40,6 +59,8 @@ type TraceOperand struct {
 type TraceEvent struct {
 	Step             uint64        `json:"step"`
 	Kind             string        `json:"kind"`
+	ResultType       string        `json:"result_type,omitempty"`
+	Length           *int          `json:"length,omitempty"`
 	Node             string        `json:"node"`
 	SemanticID       string        `json:"semantic_id,omitempty"`
 	Activation       uint64        `json:"activation"`
@@ -134,7 +155,7 @@ type cell struct {
 type activation struct {
 	parent *activation
 	values map[string]cell
-	search string
+	scope  string
 	id     uint64
 	owned  []*runtimeSequence
 }
@@ -149,7 +170,7 @@ func (a *activation) lookup(id string) (cell, bool) {
 }
 func (a *activation) target(id string) *activation {
 	for f := a; f != nil; f = f.parent {
-		if f.search == id {
+		if f.scope == id {
 			return f
 		}
 	}
@@ -161,13 +182,15 @@ type flowKind uint8
 const (
 	continuation flowKind = iota
 	booleanResult
+	sequenceResult
 	targetedStop
 )
 
 type flow struct {
-	kind   flowKind
-	value  bool
-	target *activation
+	sequence *runtimeSequence
+	kind     flowKind
+	value    bool
+	target   *activation
 }
 type evaluator struct {
 	options   ExecutionOptions
@@ -262,10 +285,14 @@ func Execute(c *Composition, inputs map[string]RuntimeValue, options ExecutionOp
 	if err != nil {
 		return e.execution, err
 	}
-	if result.kind != booleanResult {
-		return e.execution, e.fail("execution_state", "root did not return a boolean", c.Body)
+	switch {
+	case result.kind == booleanResult && c.Body.Type == "boolean":
+		e.execution.Result = boolValue(result.value)
+	case result.kind == sequenceResult && c.Body.Type == "sequence<int64>":
+		e.execution.Collection = &result.sequence.values
+	default:
+		return e.execution, e.fail("execution_state", "root did not return its declared value type", c.Body)
 	}
-	e.execution.Result = boolValue(result.value)
 	return e.execution, nil
 }
 func (e *evaluator) preflight(n *Node, path string) error {
@@ -281,6 +308,18 @@ func (e *evaluator) preflight(n *Node, path string) error {
 	}
 	unsupported := func(msg string) error { return e.fail("execution_unsupported", msg, n) }
 	switch n.Kind {
+	case "value_scope":
+		if n.ID == "" || n.Type != "sequence<int64>" || n.Rule == nil || n.Rule.Value != "copy_on_return" {
+			return unsupported("unsupported value scope")
+		}
+	case "return_value":
+		if n.Source == nil || n.Source.Type != "sequence<int64>" || n.Type != n.Source.Type || n.Rule == nil || n.Rule.Value != "copy_on_return" {
+			return unsupported("unsupported value return")
+		}
+	case "bind_result":
+		if n.Binder == nil || len(n.Items) != 2 || n.Binder.Type != "sequence<int64>" || n.Items[0].Type != n.Binder.Type || n.Items[1].Type != n.Type {
+			return unsupported("incompatible result binding")
+		}
 	case "search":
 		if n.ID == "" || n.Exhaustion == nil {
 			return unsupported("search needs identity and exhaustion result")
@@ -306,7 +345,7 @@ func (e *evaluator) preflight(n *Node, path string) error {
 		if n.Store.Type != "sequence<int64>" {
 			return e.fail("execution_deferred", "only collected-sequence storage has a runtime realization", n)
 		}
-		if n.Store.Owner == "" || n.Store.Initial.Value != "empty" || n.Store.Update.Value != "append_all_occurrences" || n.Store.Lifetime.Value != "private_until_check_returns" {
+		if n.Store.Owner == "" || n.Store.Initial.Value != "empty" || n.Store.Update.Value != "append_all_occurrences" || (n.Store.Lifetime.Value != "private_until_check_returns" && n.Store.Lifetime.Value != "private_until_scope_returns") {
 			return unsupported("unsupported collected-sequence policy")
 		}
 	case "insert":
@@ -326,7 +365,7 @@ func (e *evaluator) preflight(n *Node, path string) error {
 			return unsupported("stop needs target and result")
 		}
 	case "definition_instance":
-		if n.Instance == nil || len(n.Items) != 1 {
+		if n.Instance == nil || len(n.Items) != 1 || n.Items[0].Type != n.Type || (n.Type != "boolean" && n.Type != "sequence<int64>") {
 			return unsupported("definition instance requires one resolved body")
 		}
 	case "membership":
@@ -378,27 +417,25 @@ func (e *evaluator) source(ref *Reference, env *activation, n *Node) (*runtimeSe
 	}
 	return v.sequence, nil
 }
-func (e *evaluator) unitItems(items []*Node, env *activation, owner *Node) (flow, error) {
+
+// evaluateItems sequences activities and propagates returned values or control.
+func (e *evaluator) evaluateItems(items []*Node, env *activation) (flow, error) {
 	for _, child := range items {
 		out, err := e.eval(child, env)
 		if err != nil || out.kind == targetedStop {
 			return out, err
 		}
 		if out.kind != continuation {
-			return flow{}, e.fail("execution_state", "activity returned a boolean where continuation was required", owner)
+			return out, nil
 		}
 	}
 	return flow{}, nil
 }
 func (e *evaluator) scoped(n *Node, parent *activation, id uint64, composed bool) (out flow, err error) {
-	frame := &activation{parent: parent, values: map[string]cell{}, search: n.ID, id: id}
+	frame := &activation{parent: parent, values: map[string]cell{}, scope: n.ID, id: id}
 	e.emit(n, id, TraceEvent{Kind: "search_enter"})
 	defer func() {
-		for _, store := range frame.owned {
-			delete(frame.values, store.id)
-			store.values = nil
-			e.emit(store.declaration, store.activation, TraceEvent{Kind: "store_release", Source: store.id, SourceActivation: store.activation, Target: n.ID, TargetActivation: id})
-		}
+		e.release(frame, n)
 		event := TraceEvent{Kind: "search_complete"}
 		if err != nil {
 			event.Reason = "error"
@@ -413,7 +450,7 @@ func (e *evaluator) scoped(n *Node, parent *activation, id uint64, composed bool
 	if composed {
 		out, err = e.eval(n.Items[0], frame)
 	} else {
-		out, err = e.unitItems(n.Items, frame, n)
+		out, err = e.evaluateItems(n.Items, frame)
 	}
 	if err != nil {
 		return out, err
@@ -430,6 +467,9 @@ func (e *evaluator) scoped(n *Node, parent *activation, id uint64, composed bool
 		}
 		return out, nil
 	}
+	if out.kind != continuation {
+		return flow{}, e.fail("execution_state", "search activity must continue or stop", n)
+	}
 	return flow{kind: booleanResult, value: n.Exhaustion.Value.(bool)}, nil
 }
 func (e *evaluator) eval(n *Node, env *activation) (flow, error) {
@@ -439,12 +479,51 @@ func (e *evaluator) eval(n *Node, env *activation) (flow, error) {
 	e.next++
 	id := e.next
 	switch n.Kind {
+	case "value_scope":
+		frame := &activation{parent: env, values: map[string]cell{}, scope: n.ID, id: id}
+		defer e.release(frame, n)
+		e.emit(n, id, TraceEvent{Kind: "value_scope_enter"})
+		out, err := e.evaluateItems(n.Items, frame)
+		if err != nil || out.kind == targetedStop {
+			return out, err
+		}
+		if out.kind != sequenceResult {
+			return flow{}, e.fail("execution_state", "value scope must return sequence", n)
+		}
+		e.emit(n, id, TraceEvent{Kind: "collection_complete", ResultType: n.Type, Length: position(len(out.sequence.values))})
+		return out, nil
+	case "return_value":
+		src, err := e.source(n.Source, env, n)
+		if err != nil {
+			return flow{}, err
+		}
+		values := make([]int64, len(src.values))
+		for i, v := range src.values {
+			if err := e.charge(n); err != nil {
+				return flow{}, err
+			}
+			values[i] = v
+		}
+		result := &runtimeSequence{id: n.Source.ID + "/returned", activation: id, values: values}
+		e.emit(n, id, TraceEvent{Kind: "value_return", Source: src.id, SourceActivation: src.activation, ResultType: n.Type, Length: position(len(values))})
+		return flow{kind: sequenceResult, sequence: result}, nil
+	case "bind_result":
+		out, err := e.eval(n.Items[0], env)
+		if err != nil || out.kind == targetedStop {
+			return out, err
+		}
+		if out.kind != sequenceResult {
+			return flow{}, e.fail("execution_state", "binding requires sequence result", n)
+		}
+		frame := &activation{parent: env, values: map[string]cell{n.Binder.ID: {sequence: out.sequence}}, id: id}
+		e.emit(n, id, TraceEvent{Kind: "result_bind", Source: out.sequence.id, SourceActivation: out.sequence.activation, ResultType: n.Binder.Type, Length: position(len(out.sequence.values))})
+		return e.eval(n.Items[1], frame)
 	case "search":
 		return e.scoped(n, env, id, false)
 	case "membership":
 		return e.scoped(n, env, id, true)
 	case "sequence":
-		return e.unitItems(n.Items, env, n)
+		return e.evaluateItems(n.Items, env)
 	case "definition_instance":
 		e.emit(n, id, TraceEvent{Kind: "definition_enter", Definition: n.Instance.Definition})
 		frame := &activation{parent: env, values: map[string]cell{}, id: id}
@@ -452,12 +531,15 @@ func (e *evaluator) eval(n *Node, env *activation) (flow, error) {
 		event := TraceEvent{Kind: "definition_return", Definition: n.Instance.Definition}
 		if err != nil {
 			event.Reason = "error"
-		} else if out.kind == booleanResult {
+		} else if out.kind == booleanResult && n.Type == "boolean" {
 			event.Result = boolValue(out.value)
+		} else if out.kind == sequenceResult && n.Type == "sequence<int64>" {
+			event.ResultType = n.Type
+			event.Length = position(len(out.sequence.values))
 		} else if out.kind == targetedStop {
 			event.Reason = "propagated_stop"
 		} else {
-			err = e.fail("execution_state", "definition body must return boolean", n)
+			err = e.fail("execution_state", "definition body must return its declared type", n)
 			event.Reason = "error"
 		}
 		e.emit(n, id, event)
@@ -484,8 +566,8 @@ func (e *evaluator) eval(n *Node, env *activation) (flow, error) {
 			v := src.values[i]
 			frame.values[n.Binder.ID] = cell{integer: v, scalar: true, sequence: src, position: position(i)}
 			e.emit(n, id, TraceEvent{Kind: "visit", Source: src.id, SourceActivation: src.activation, Position: position(i), Value: intValue(v)})
-			out, err := e.unitItems(n.Items, frame, n)
-			if err != nil || out.kind == targetedStop {
+			out, err := e.evaluateItems(n.Items, frame)
+			if err != nil || out.kind != continuation {
 				return out, err
 			}
 		}
@@ -493,7 +575,7 @@ func (e *evaluator) eval(n *Node, env *activation) (flow, error) {
 	case "create_store":
 		owner := env.target(n.Store.Owner)
 		if owner == nil {
-			return flow{}, e.fail("execution_state", "store owner search is not active", n)
+			return flow{}, e.fail("execution_state", "store owner scope is not active", n)
 		}
 		if _, exists := owner.values[n.Store.ID]; exists {
 			return flow{}, e.fail("execution_state", "store declaration already active in owning scope", n)
@@ -501,7 +583,7 @@ func (e *evaluator) eval(n *Node, env *activation) (flow, error) {
 		store := &runtimeSequence{id: n.Store.ID, activation: id, mutable: true, declaration: n}
 		owner.values[store.id] = cell{sequence: store}
 		owner.owned = append(owner.owned, store)
-		e.emit(n, id, TraceEvent{Kind: "store_create", Source: store.id, SourceActivation: id, Target: owner.search, TargetActivation: owner.id})
+		e.emit(n, id, TraceEvent{Kind: "store_create", Source: store.id, SourceActivation: id, Target: owner.scope, TargetActivation: owner.id})
 		return flow{}, nil
 	case "insert":
 		store, err := e.source(n.Source, env, n)
@@ -556,5 +638,15 @@ func (e *evaluator) eval(n *Node, env *activation) (flow, error) {
 		return flow{kind: targetedStop, value: *n.Value, target: target}, nil
 	default:
 		return flow{}, e.fail("execution_unsupported", "unsupported executable node", n)
+	}
+}
+
+// Only owned temporary stores are cleared. return_value copies contents before
+// this cleanup; borrowed inputs and escaped read-only result cells are not owned.
+func (e *evaluator) release(frame *activation, n *Node) {
+	for _, store := range frame.owned {
+		delete(frame.values, store.id)
+		store.values = nil
+		e.emit(store.declaration, store.activation, TraceEvent{Kind: "store_release", Source: store.id, SourceActivation: store.activation, Target: n.ID, TargetActivation: frame.id})
 	}
 }

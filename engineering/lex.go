@@ -78,6 +78,8 @@ type rawActivity struct {
 	updateStore rawRef
 }
 type rawDocument struct {
+	production *termUse
+	retention  *termUse
 	outcome    Term
 	origin     Origin
 	inputs     []rawRef
@@ -212,7 +214,9 @@ func parse(source string, v Vocabulary, c Context) (*rawDocument, error) {
 	p := &parser{tokens: ts, v: v, c: c}
 	d := &rawDocument{}
 	start := p.pos
-	if p.eat("Check for") {
+	if u := p.term("production", false); u != nil {
+		return p.production(u, start)
+	} else if p.eat("Check for") {
 		t := p.term("outcome_unary", true)
 		if t != nil {
 			d.outcome = t.term
@@ -389,4 +393,50 @@ func (p *parser) stop(a *rawActivity) {
 	}
 	o := p.span(start)
 	a.stop = &o
+}
+
+// production composes a source traversal, destination, and attached retention
+// clause. No requested property or complete sentence selects a strategy.
+func (p *parser) production(u *termUse, start int) (*rawDocument, error) {
+	d := &rawDocument{production: u, outcome: u.term}
+	a := &rawActivity{kind: "produce", term: u.term}
+	a.source = p.ref(false)
+	p.term("values", true)
+	a.order = p.order()
+	p.need("into a fresh")
+	a.storage = p.term("storage", true)
+	a.origin = p.span(start)
+	d.origin = a.origin
+	d.inputs = []rawRef{a.source}
+	p.need(".")
+	d.retention = p.term("retention", true)
+	if p.eat("every") {
+		p.term("occurrence", true)
+		// Unconditional selection uses the same occurrence binder as conditional retention.
+	} else {
+		p.need("each")
+		p.term("value", true)
+		p.need("only when it")
+		absent := p.term("absence", true)
+		p.need("from")
+		ref := p.term("retention_reference", true)
+		if absent != nil && ref != nil {
+			a.test = &rawTest{kind: "membership", term: absent.term, origin: absent.origin,
+				ref: rawRef{text: ref.term.Canonical, origin: ref.origin, storeKind: ref.term.Operation, scope: "result"}}
+		}
+		p.need(", using")
+		lookup := p.term("lookup", true)
+		if a.test != nil {
+			a.test.lookup = lookup
+		}
+	}
+	p.need(".")
+	if p.err == nil && p.tokens[p.pos].text != "<eof>" {
+		p.fail("syntax", "unrecognized trailing material", p.tokens[p.pos].text, p.at())
+	}
+	d.activities = []*rawActivity{a}
+	if p.err != nil {
+		return nil, p.err
+	}
+	return d, nil
 }

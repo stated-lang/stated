@@ -1,0 +1,655 @@
+{
+  "id": "engineering-collections-v1",
+  "terms": [
+    {
+      "id": "duplicates",
+      "canonical": "duplicates",
+      "forms": [
+        "duplicates"
+      ],
+      "category": "outcome_unary",
+      "operation": "duplicate_property",
+      "participants": [
+        {
+          "name": "source",
+          "type": "sequence<int64>"
+        },
+        {
+          "name": "result",
+          "type": "boolean"
+        }
+      ],
+      "definition": "Requested property: two distinct source positions contain equal integers. This property supplies no traversal strategy."
+    },
+    {
+      "id": "shared-value",
+      "canonical": "share a value",
+      "forms": [
+        "share a value"
+      ],
+      "category": "outcome_binary",
+      "operation": "shared_property",
+      "participants": [
+        {
+          "name": "first",
+          "type": "sequence<int64>"
+        },
+        {
+          "name": "second",
+          "type": "sequence<int64>"
+        },
+        {
+          "name": "result",
+          "type": "boolean"
+        }
+      ],
+      "definition": "Requested property: some integer occurs in both inputs; no search strategy is implied."
+    },
+    {
+      "id": "belongs",
+      "canonical": "belongs to",
+      "forms": [
+        "belongs to"
+      ],
+      "category": "membership_relation",
+      "operation": "membership",
+      "participants": [
+        {
+          "name": "value",
+          "type": "int64"
+        },
+        {
+          "name": "store",
+          "type": "integer_store"
+        },
+        {
+          "name": "result",
+          "type": "boolean"
+        }
+      ],
+      "definition": "True exactly when an equal integer occurs in the referenced store; lookup is selected separately."
+    },
+    {
+      "id": "membership",
+      "canonical": "membership",
+      "forms": [
+        "membership"
+      ],
+      "category": "membership_noun",
+      "operation": "membership",
+      "participants": [
+        {
+          "name": "value",
+          "type": "int64"
+        },
+        {
+          "name": "store",
+          "type": "integer_store"
+        },
+        {
+          "name": "result",
+          "type": "boolean"
+        }
+      ],
+      "definition": "Abstract integer membership; no representation or lookup strategy implied."
+    },
+    {
+      "id": "compare",
+      "canonical": "comparing",
+      "forms": [
+        "comparing"
+      ],
+      "category": "comparison",
+      "operation": "equality",
+      "participants": [
+        {
+          "name": "left",
+          "type": "int64"
+        },
+        {
+          "name": "right",
+          "type": "int64"
+        },
+        {
+          "name": "result",
+          "type": "boolean"
+        }
+      ],
+      "definition": "Compare two integer values for exact mathematical equality, without coercion or overflow."
+    },
+    {
+      "id": "equal-to",
+      "canonical": "equal to",
+      "forms": [
+        "equal to"
+      ],
+      "category": "equality_relation",
+      "operation": "equality",
+      "participants": [
+        {
+          "name": "left",
+          "type": "int64"
+        },
+        {
+          "name": "right",
+          "type": "int64"
+        },
+        {
+          "name": "result",
+          "type": "boolean"
+        }
+      ],
+      "definition": "Exact mathematical integer equality."
+    },
+    {
+      "id": "traverse",
+      "canonical": "scanning",
+      "forms": [
+        "scanning",
+        "searching",
+        "checking"
+      ],
+      "category": "traversal",
+      "operation": "traverse",
+      "participants": [
+        {
+          "name": "source",
+          "type": "sequence<int64>"
+        },
+        {
+          "name": "current",
+          "type": "occurrence<int64>"
+        }
+      ],
+      "definition": "Visit source occurrences in the selected position order; empty traversal performs no activity."
+    },
+    {
+      "id": "build",
+      "canonical": "building",
+      "forms": [
+        "building"
+      ],
+      "category": "construction",
+      "operation": "build",
+      "participants": [
+        {
+          "name": "source",
+          "type": "sequence<int64>"
+        },
+        {
+          "name": "store",
+          "type": "integer_store"
+        }
+      ],
+      "definition": "Create an empty selected store and insert every source occurrence in encounter order, without stopping early."
+    },
+    {
+      "id": "collect",
+      "canonical": "collecting",
+      "forms": [
+        "collecting"
+      ],
+      "category": "construction",
+      "operation": "collect",
+      "participants": [
+        {
+          "name": "source",
+          "type": "sequence<int64>"
+        },
+        {
+          "name": "store",
+          "type": "sequence<int64>"
+        }
+      ],
+      "definition": "Build a collected sequence, preserving every occurrence and source order."
+    },
+    {
+      "id": "hash-set",
+      "canonical": "hash set",
+      "forms": [
+        "hash set"
+      ],
+      "category": "storage",
+      "operation": "set",
+      "participants": [
+        {
+          "name": "store",
+          "type": "set<int64>"
+        }
+      ],
+      "definition": "Unique integer membership abstraction; realization selected by profile."
+    },
+    {
+      "id": "collected-sequence",
+      "canonical": "collected sequence",
+      "forms": [
+        "collected sequence",
+        "sequence"
+      ],
+      "category": "storage",
+      "operation": "sequence",
+      "participants": [
+        {
+          "name": "store",
+          "type": "sequence<int64>"
+        }
+      ],
+      "definition": "Ordered integer occurrences, including duplicates; realization selected by profile."
+    },
+    {
+      "id": "maintained-set",
+      "canonical": "the set",
+      "forms": [
+        "the set"
+      ],
+      "category": "store_reference",
+      "operation": "set",
+      "participants": [
+        {
+          "name": "store",
+          "type": "set<int64>"
+        }
+      ],
+      "definition": "Select the unique maintained set in this traversal, never a completed sibling build.",
+      "scope": "maintained"
+    },
+    {
+      "id": "completed-set",
+      "canonical": "that set",
+      "forms": [
+        "that set"
+      ],
+      "category": "store_reference",
+      "operation": "set",
+      "participants": [
+        {
+          "name": "store",
+          "type": "set<int64>"
+        }
+      ],
+      "definition": "Select the unique set from completed preceding builds in this phase sequence.",
+      "scope": "completed"
+    },
+    {
+      "id": "maintained-sequence",
+      "canonical": "the sequence",
+      "forms": [
+        "the sequence"
+      ],
+      "category": "store_reference",
+      "operation": "sequence",
+      "participants": [
+        {
+          "name": "store",
+          "type": "sequence<int64>"
+        }
+      ],
+      "definition": "Select the unique maintained sequence in this traversal.",
+      "scope": "maintained"
+    },
+    {
+      "id": "completed-sequence",
+      "canonical": "the collected sequence",
+      "forms": [
+        "the collected sequence"
+      ],
+      "category": "store_reference",
+      "operation": "sequence",
+      "participants": [
+        {
+          "name": "store",
+          "type": "sequence<int64>"
+        }
+      ],
+      "definition": "Select the unique collected sequence from completed preceding builds.",
+      "scope": "completed"
+    },
+    {
+      "id": "linear",
+      "canonical": "linear search",
+      "forms": [
+        "linear search"
+      ],
+      "category": "lookup",
+      "operation": "linear",
+      "participants": [
+        {
+          "name": "value",
+          "type": "int64"
+        },
+        {
+          "name": "store",
+          "type": "sequence<int64>"
+        },
+        {
+          "name": "result",
+          "type": "boolean"
+        }
+      ],
+      "definition": "Compare in increasing position order; stop this membership search at first equality, else false at exhaustion.",
+      "realization": {
+        "kind": "composed",
+        "definition": "integer-sequence-membership",
+        "bindings": [
+          {
+            "formal": "candidate",
+            "actual": "value"
+          },
+          {
+            "formal": "input",
+            "actual": "store"
+          }
+        ]
+      }
+    },
+    {
+      "id": "element",
+      "canonical": "element",
+      "forms": [
+        "element",
+        "occurrence"
+      ],
+      "category": "occurrence",
+      "operation": "occurrence",
+      "participants": [
+        {
+          "name": "current",
+          "type": "occurrence<int64>"
+        }
+      ],
+      "definition": "One source position together with its integer value, distinct from other occurrences even if values are equal."
+    },
+    {
+      "id": "value",
+      "canonical": "value",
+      "forms": [
+        "value"
+      ],
+      "category": "value",
+      "operation": "value",
+      "participants": [
+        {
+          "name": "current",
+          "type": "int64"
+        }
+      ],
+      "definition": "Integer projection of the current occurrence."
+    },
+    {
+      "id": "values",
+      "canonical": "values",
+      "forms": [
+        "values"
+      ],
+      "category": "values",
+      "operation": "values",
+      "participants": [
+        {
+          "name": "source",
+          "type": "sequence<int64>"
+        }
+      ],
+      "definition": "All source occurrence values, without implicit deduplication."
+    },
+    {
+      "id": "equal-pair",
+      "canonical": "equal pair",
+      "forms": [
+        "equal pair"
+      ],
+      "category": "pair_match",
+      "operation": "pair_match",
+      "participants": [
+        {
+          "name": "left",
+          "type": "occurrence<int64>"
+        },
+        {
+          "name": "right",
+          "type": "occurrence<int64>"
+        }
+      ],
+      "definition": "The pending pair comparison is true; stop its enclosing check, not just the inner traversal."
+    },
+    {
+      "id": "matching-value",
+      "canonical": "matching value",
+      "forms": [
+        "matching value"
+      ],
+      "category": "value_match",
+      "operation": "value_match",
+      "participants": [
+        {
+          "name": "current",
+          "type": "int64"
+        }
+      ],
+      "definition": "The pending value test is true; stop its enclosing check."
+    },
+    {
+      "id": "present",
+      "canonical": "is already present",
+      "forms": [
+        "is already present"
+      ],
+      "category": "present",
+      "operation": "membership",
+      "participants": [
+        {
+          "name": "value",
+          "type": "int64"
+        },
+        {
+          "name": "store",
+          "type": "integer_store"
+        },
+        {
+          "name": "result",
+          "type": "boolean"
+        }
+      ],
+      "definition": "Test the current value against the maintained store before its update."
+    },
+    {
+      "id": "add",
+      "canonical": "add",
+      "forms": [
+        "add"
+      ],
+      "category": "update",
+      "operation": "insert",
+      "participants": [
+        {
+          "name": "value",
+          "type": "int64"
+        },
+        {
+          "name": "store",
+          "type": "integer_store"
+        }
+      ],
+      "definition": "Insert the conditioned value into the same maintained store, only after a false membership test and before advancing."
+    },
+    {
+      "id": "witness",
+      "canonical": "witness check",
+      "forms": [
+        "witness check"
+      ],
+      "category": "convention",
+      "operation": "witness",
+      "participants": [
+        {
+          "name": "test",
+          "type": "boolean"
+        },
+        {
+          "name": "result",
+          "type": "boolean"
+        }
+      ],
+      "definition": "Success returns true and terminates the targeted search; exhaustion returns false. Nested membership success terminates only the membership scope."
+    },
+    {
+      "id": "accumulate",
+      "canonical": "accumulation",
+      "forms": [
+        "accumulation"
+      ],
+      "category": "convention",
+      "operation": "accumulate",
+      "participants": [
+        {
+          "name": "value",
+          "type": "int64"
+        },
+        {
+          "name": "store",
+          "type": "integer_store"
+        }
+      ],
+      "definition": "A private store starts empty. Each insertion is synchronous; maintained storage updates after false membership before advancement. Building inserts every source occurrence."
+    },
+    {
+      "id": "relative",
+      "canonical": "later positions",
+      "forms": [
+        "later positions"
+      ],
+      "category": "convention",
+      "operation": "relative",
+      "participants": [
+        {
+          "name": "earlier",
+          "type": "occurrence<int64>"
+        },
+        {
+          "name": "later",
+          "type": "occurrence<int64>"
+        }
+      ],
+      "definition": "Later means strictly greater position in the same sequence: no self-pairs or reversed pairs."
+    },
+    {
+      "id": "production",
+      "canonical": "collect",
+      "forms": [
+        "collect"
+      ],
+      "category": "production",
+      "operation": "produce",
+      "participants": [
+        {
+          "name": "source",
+          "type": "sequence<int64>"
+        },
+        {
+          "name": "result",
+          "type": "sequence<int64>"
+        }
+      ],
+      "definition": "Create an empty private destination before exhaustive traversal. The attached retention clause supplies the per-occurrence activity. Return the completed sequence after traversal by copying its contents before scope cleanup; result storage is independent. Encounter order and synchronous activity are traversal commitments. No membership or filtering is implied by collection production."
+    },
+    {
+      "id": "retention",
+      "canonical": "retain",
+      "forms": [
+        "retain"
+      ],
+      "category": "retention",
+      "operation": "retain",
+      "participants": [
+        {
+          "name": "value",
+          "type": "int64"
+        },
+        {
+          "name": "store",
+          "type": "sequence<int64>"
+        }
+      ],
+      "definition": "Append the current integer occurrence once to the construction destination when the attached selection permits it. Every occurrence selects unconditionally. Only when selects by the stated condition; a rejected occurrence continues traversal without insertion."
+    },
+    {
+      "id": "absence",
+      "canonical": "is absent",
+      "forms": [
+        "is absent"
+      ],
+      "category": "absence",
+      "operation": "absent",
+      "participants": [
+        {
+          "name": "value",
+          "type": "int64"
+        },
+        {
+          "name": "store",
+          "type": "integer_store"
+        },
+        {
+          "name": "result",
+          "type": "boolean"
+        }
+      ],
+      "definition": "Absence is false membership in the referenced collection before the possible insertion. The selected source-defined lookup supplies membership. A successful lookup skips retention, not the outer traversal."
+    },
+    {
+      "id": "destination-reference",
+      "canonical": "the collected sequence",
+      "forms": [
+        "the collected sequence"
+      ],
+      "category": "retention_reference",
+      "operation": "sequence",
+      "participants": [
+        {
+          "name": "store",
+          "type": "sequence<int64>"
+        }
+      ],
+      "definition": "Within the attached retention clause, refer to the fresh destination of the current collection production, including before it is complete. This grammatical reference category differs from a completed-build reference in a later search."
+    }
+  ],
+  "definitions": [
+    {
+      "id": "integer-sequence-membership",
+      "participants": [
+        {
+          "id": "candidate",
+          "forms": [
+            "the candidate"
+          ],
+          "type": "int64",
+          "access": "value"
+        },
+        {
+          "id": "input",
+          "forms": [
+            "the input sequence"
+          ],
+          "type": "sequence<int64>",
+          "access": "read_only"
+        }
+      ],
+      "result": "boolean",
+      "body_file": "../engineering/definitions/linear-membership.txt"
+    },
+    {
+      "id": "stable-integer-collection",
+      "participants": [
+        {
+          "id": "input",
+          "forms": [
+            "the input"
+          ],
+          "type": "sequence<int64>",
+          "access": "read_only"
+        }
+      ],
+      "result": "sequence<int64>",
+      "body_file": "conditional.txt"
+    }
+  ]
+}

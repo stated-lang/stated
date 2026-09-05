@@ -63,6 +63,10 @@ type Profile struct {
 // Frames seal the semantic operations and categories, not technical spellings.
 // The manifest supplies all admitted spellings; no executable callbacks exist.
 var frames = map[string]map[string][]Participant{
+	"retention_reference": {"sequence": {{"store", "sequence<int64>"}}},
+	"production":          {"produce": {{"source", "sequence<int64>"}, {"result", "sequence<int64>"}}},
+	"retention":           {"retain": {{"value", "int64"}, {"store", "sequence<int64>"}}},
+	"absence":             {"absent": {{"value", "int64"}, {"store", "integer_store"}, {"result", "boolean"}}},
 	"convention":          {"witness": {{"test", "boolean"}, {"result", "boolean"}}, "accumulate": {{"value", "int64"}, {"store", "integer_store"}}, "relative": {{"earlier", "occurrence<int64>"}, {"later", "occurrence<int64>"}}},
 	"outcome_unary":       {"duplicate_property": {{"source", "sequence<int64>"}, {"result", "boolean"}}},
 	"outcome_binary":      {"shared_property": {{"first", "sequence<int64>"}, {"second", "sequence<int64>"}, {"result", "boolean"}}},
@@ -204,6 +208,10 @@ func validate(v Vocabulary, p Profile, c Context) error {
 	}
 	required := []string{}
 	for category, ops := range frames {
+		// Collection vocabulary is opt-in; historical manifests remain valid.
+		if category == "production" || category == "retention" || category == "absence" || category == "retention_reference" {
+			continue
+		}
 		for op := range ops {
 			required = append(required, category+"/"+op)
 		}
