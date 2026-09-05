@@ -1,0 +1,1 @@
+Determine whether the first sequence and the second sequence share a value by building a hash set from the first sequence, then searching the second sequence in encounter order and stopping at the first value that belongs to that set.

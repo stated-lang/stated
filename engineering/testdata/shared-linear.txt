@@ -1,0 +1,1 @@
+Determine whether the two sequences share a value by collecting the first sequence's values in encounter order, then checking the second sequence in encounter order for membership in the collected sequence using linear search. Stop at the first matching value.

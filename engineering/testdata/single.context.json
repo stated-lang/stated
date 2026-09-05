@@ -1,0 +1,11 @@
+{
+  "inputs": [
+    {
+      "id": "input",
+      "forms": [
+        "the input sequence"
+      ],
+      "type": "sequence<int64>"
+    }
+  ]
+}

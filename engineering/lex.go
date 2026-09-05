@@ -1,0 +1,392 @@
+package engineering
+
+import "strings"
+
+type token struct {
+	text string
+	span Span
+}
+
+func lex(s string) ([]token, error) {
+	out := []token{}
+	line, col := 1, 1
+	for i := 0; i < len(s); {
+		if s[i] == ' ' || s[i] == '\t' || s[i] == '\r' || s[i] == '\n' {
+			if s[i] == '\n' {
+				line++
+				col = 1
+			} else {
+				col++
+			}
+			i++
+			continue
+		}
+		start := i
+		at := Span{Start: i, Line: line, Column: col}
+		if s[i] >= 'A' && s[i] <= 'Z' || s[i] >= 'a' && s[i] <= 'z' {
+			for i < len(s) && (s[i] >= 'A' && s[i] <= 'Z' || s[i] >= 'a' && s[i] <= 'z') {
+				i++
+			}
+		} else if strings.ContainsRune(".,;'", rune(s[i])) {
+			i++
+		} else {
+			at.End = i + 1
+			return nil, &Diagnostic{Category: "syntax", Message: "unsupported character", At: Origin{Kind: "source", Span: &at}}
+		}
+		col += i - start
+		at.End = i
+		out = append(out, token{strings.ToLower(s[start:i]), at})
+	}
+	out = append(out, token{"<eof>", Span{len(s), len(s), line, col}})
+	return out, nil
+}
+
+type termUse struct {
+	term   Term
+	origin Origin
+}
+type rawRef struct {
+	text      string
+	origin    Origin
+	ids       []string
+	storeKind string
+	scope     string
+}
+type rawTest struct {
+	kind   string
+	origin Origin
+	term   Term
+	ref    rawRef
+	lookup *termUse
+}
+type rawActivity struct {
+	kind        string
+	link        *Origin
+	origin      Origin
+	term        Term
+	source      rawRef
+	order       *Origin
+	current     Origin
+	first       Origin
+	later       Origin
+	storage     *termUse
+	test        *rawTest
+	stop        *Origin
+	stopKind    string
+	update      *Origin
+	updateValue rawRef
+	updateStore rawRef
+}
+type rawDocument struct {
+	outcome    Term
+	origin     Origin
+	inputs     []rawRef
+	activities []*rawActivity
+}
+type parser struct {
+	tokens []token
+	pos    int
+	v      Vocabulary
+	c      Context
+	err    error
+}
+
+func (p *parser) at() Origin { s := p.tokens[p.pos].span; return Origin{Kind: "source", Span: &s} }
+func (p *parser) span(start int) Origin {
+	s := p.tokens[start].span
+	if p.pos > start {
+		s.End = p.tokens[p.pos-1].span.End
+	}
+	return Origin{Kind: "source", Span: &s}
+}
+func (p *parser) fail(category, msg, ref string, at Origin) {
+	if p.err == nil {
+		p.err = &Diagnostic{Category: category, Message: msg, Reference: ref, At: at}
+	}
+}
+func (p *parser) matches(phrase string) bool {
+	ts, e := lex(phrase)
+	if e != nil {
+		return false
+	}
+	if p.pos+len(ts)-1 > len(p.tokens) {
+		return false
+	}
+	for i, t := range ts[:len(ts)-1] {
+		if p.tokens[p.pos+i].text != t.text {
+			return false
+		}
+	}
+	return true
+}
+func (p *parser) eat(phrase string) bool {
+	if p.err != nil || !p.matches(phrase) {
+		return false
+	}
+	ts, _ := lex(phrase)
+	p.pos += len(ts) - 1
+	return true
+}
+func (p *parser) need(phrase string) {
+	if !p.eat(phrase) {
+		p.fail("syntax", "expected "+phrase, p.tokens[p.pos].text, p.at())
+	}
+}
+func (p *parser) term(category string, required bool) *termUse {
+	if p.err != nil {
+		return nil
+	}
+	start := p.pos
+	for _, t := range p.v.Terms {
+		if t.Category == category {
+			for _, f := range t.Forms {
+				if p.eat(f) {
+					return &termUse{t, p.span(start)}
+				}
+			}
+		}
+	}
+	if required {
+		p.fail("term", "expected declared "+category, p.tokens[p.pos].text, p.at())
+	}
+	return nil
+}
+func (p *parser) ref(group bool) rawRef {
+	start := p.pos
+	matches := []rawRef{}
+	ends := []int{}
+	for _, in := range p.c.Inputs {
+		for _, form := range in.Forms {
+			p.pos = start
+			if p.eat(form) {
+				matches = append(matches, rawRef{form, p.span(start), []string{in.ID}, "", ""})
+				ends = append(ends, p.pos)
+			}
+		}
+	}
+	if group {
+		for _, g := range p.c.Groups {
+			p.pos = start
+			if p.eat(g.Form) {
+				matches = append(matches, rawRef{g.Form, p.span(start), g.Inputs, "", ""})
+				ends = append(ends, p.pos)
+			}
+		}
+	}
+	p.pos = start
+	if len(matches) != 1 {
+		d := &Diagnostic{Category: "reference", Message: "input reference needs exactly one declared phrase", Reference: p.tokens[start].text, At: p.at()}
+		for _, r := range matches {
+			for _, id := range r.ids {
+				d.Candidates = append(d.Candidates, Candidate{id, Origin{Kind: "context", Path: "inputs." + id}})
+			}
+		}
+		if p.err == nil {
+			p.err = d
+		}
+		return rawRef{origin: p.at()}
+	}
+	p.pos = ends[0]
+	return matches[0]
+}
+func (p *parser) storeRef() rawRef {
+	u := p.term("store_reference", true)
+	if u == nil {
+		return rawRef{origin: p.at()}
+	}
+	return rawRef{u.term.Canonical, u.origin, nil, u.term.Operation, u.term.Scope}
+}
+func (p *parser) order() *Origin {
+	start := p.pos
+	if p.eat("from first to last") || p.eat("in encounter order") {
+		o := p.span(start)
+		return &o
+	}
+	return nil
+}
+func parse(source string, v Vocabulary, c Context) (*rawDocument, error) {
+	ts, e := lex(source)
+	if e != nil {
+		return nil, e
+	}
+	p := &parser{tokens: ts, v: v, c: c}
+	d := &rawDocument{}
+	start := p.pos
+	if p.eat("Check for") {
+		t := p.term("outcome_unary", true)
+		if t != nil {
+			d.outcome = t.term
+		}
+		p.need("in")
+		d.inputs = append(d.inputs, p.ref(false))
+	} else if p.eat("Determine whether") {
+		r := p.ref(true)
+		d.inputs = append(d.inputs, r)
+		if len(r.ids) == 2 {
+			t := p.term("outcome_binary", true)
+			if t != nil {
+				d.outcome = t.term
+			}
+		} else if p.eat("and") {
+			d.inputs = append(d.inputs, p.ref(false))
+			t := p.term("outcome_binary", true)
+			if t != nil {
+				d.outcome = t.term
+			}
+		} else {
+			t := p.term("membership_relation", true)
+			if t != nil {
+				d.outcome = t.term
+			}
+			d.inputs = append(d.inputs, p.ref(false))
+		}
+	} else {
+		p.fail("syntax", "expected an outcome-oriented check", p.tokens[p.pos].text, p.at())
+	}
+	d.origin = p.span(start)
+	p.need("by")
+	d.activities = append(d.activities, p.activity())
+	for p.err == nil && p.matches(", then") {
+		b := p.pos
+		p.need(", then")
+		link := p.span(b)
+		a := p.activity()
+		a.link = &link
+		d.activities = append(d.activities, a)
+	}
+	p.need(".")
+	if p.eat("Stop") {
+		a := d.activities[len(d.activities)-1]
+		p.stop(a)
+		p.need(".")
+	}
+	if p.err == nil && p.tokens[p.pos].text != "<eof>" {
+		p.fail("syntax", "unrecognized trailing material", p.tokens[p.pos].text, p.at())
+	}
+	if p.err != nil {
+		return nil, p.err
+	}
+	return d, nil
+}
+func (p *parser) activity() *rawActivity {
+	a := &rawActivity{}
+	start := p.pos
+	if u := p.term("comparison", false); u != nil {
+		a.kind = "pairs"
+		a.term = u.term
+		p.need("each")
+		b := p.pos
+		p.term("occurrence", true)
+		a.first = p.span(b)
+		p.need("with every later")
+		b = p.pos
+		p.term("occurrence", true)
+		a.later = p.span(b)
+	} else if u := p.term("construction", false); u != nil {
+		a.kind = "build"
+		a.term = u.term
+		if u.term.Operation == "build" {
+			p.need("a")
+			a.storage = p.term("storage", true)
+			p.need("from")
+			a.source = p.ref(false)
+			a.order = p.order()
+		} else {
+			a.source = p.ref(false)
+			p.need("'s")
+			p.term("values", true)
+			a.order = p.order()
+		}
+	} else if u := p.term("traversal", true); u != nil {
+		a.kind = "traverse"
+		a.term = u.term
+		if !p.matches("from first to last") {
+			a.source = p.ref(false)
+		}
+		a.order = p.order()
+		if p.eat("and keeping previously encountered") {
+			p.term("values", true)
+			p.need("in a")
+			a.storage = p.term("storage", true)
+		}
+		if p.eat("and stopping") {
+			p.stop(a)
+		} else if p.eat("for") {
+			if t := p.term("membership_noun", false); t != nil {
+				p.need("in")
+				r := p.storeRef()
+				a.test = &rawTest{kind: "membership", term: t.term, origin: t.origin, ref: r}
+			} else {
+				p.need("a")
+				p.term("value", true)
+				t := p.term("equality_relation", true)
+				r := p.ref(false)
+				if t != nil {
+					a.test = &rawTest{kind: "equality", term: t.term, origin: t.origin, ref: r}
+				}
+			}
+			if p.eat("using") && a.test != nil {
+				a.test.lookup = p.term("lookup", true)
+			}
+		}
+	}
+	a.origin = p.span(start)
+	return a
+}
+func (p *parser) stop(a *rawActivity) {
+	start := p.pos
+	if a.stop != nil {
+		p.fail("scope", "activity already has a stopping rule", "Stop", p.at())
+		return
+	}
+	if p.eat("when") {
+		if a.test != nil {
+			p.fail("scope", "stopping condition would replace an already specified test", "when", p.at())
+			return
+		}
+		p.need("the current")
+		t := p.term("value", true)
+		if t != nil {
+			a.current = t.origin
+		}
+		u := p.term("present", true)
+		if u != nil {
+			a.test = &rawTest{kind: "membership", term: u.term, origin: u.origin, ref: rawRef{text: u.term.Canonical, origin: u.origin, scope: "maintained"}}
+		}
+		a.stopKind = "value"
+		if p.eat(";") {
+			p.need("otherwise")
+			b := p.pos
+			p.term("update", true)
+			o := p.span(b)
+			a.update = &o
+			b = p.pos
+			p.need("it")
+			a.updateValue = rawRef{text: "it", origin: p.span(b)}
+			p.need("to")
+			a.updateStore = p.storeRef()
+		}
+	} else {
+		p.need("at the first")
+		if u := p.term("pair_match", false); u != nil {
+			a.stopKind = "pair"
+		} else if u := p.term("value_match", false); u != nil {
+			a.stopKind = "value"
+		} else {
+			if a.test != nil {
+				p.fail("scope", "stopping condition would replace an already specified test", "that", p.at())
+				return
+			}
+			p.term("value", true)
+			p.need("that")
+			u := p.term("membership_relation", true)
+			r := p.storeRef()
+			if u != nil {
+				a.test = &rawTest{kind: "membership", term: u.term, origin: u.origin, ref: r}
+			}
+			a.stopKind = "value"
+		}
+	}
+	o := p.span(start)
+	a.stop = &o
+}

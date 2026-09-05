@@ -1,0 +1,351 @@
+package engineering
+
+import "fmt"
+
+type resolver struct {
+	v          Vocabulary
+	profile    Profile
+	context    Context
+	out        *Composition
+	next       int
+	completed  []*Store
+	maintained []*Store
+}
+
+func Compile(source string, context Context, vocabulary Vocabulary, profile Profile) (*Composition, error) {
+	if e := validate(vocabulary, profile, context); e != nil {
+		return nil, e
+	}
+	raw, e := parse(source, vocabulary, context)
+	if e != nil {
+		return nil, e
+	}
+	r := &resolver{v: vocabulary, profile: profile, context: context, out: &Composition{Version: "engineering-composition-v1", Vocabulary: vocabulary.ID, Profile: profile.ID, Inputs: context.Inputs, Commitments: map[string]Commitment{}, Policies: []SelectedPolicy{}}}
+	for _, key := range []string{"input_preservation", "resources"} {
+		r.out.Commitments[key] = r.defaultChoice(key)
+	}
+	for _, in := range context.Inputs {
+		r.out.Commitments["input:"+in.ID+".type"] = Commitment{in.Type, Origin{Kind: "context", Path: "inputs." + in.ID + ".type"}}
+	}
+	if e = r.resolve(raw); e != nil {
+		return nil, e
+	}
+	return r.out, nil
+}
+func (r *resolver) id(prefix string) string { r.next++; return fmt.Sprintf("%s%d", prefix, r.next) }
+func vo(t Term) Origin                      { return Origin{Kind: "vocabulary", Path: "terms." + t.ID} }
+func (r *resolver) meaning(operation string) Origin {
+	for _, t := range r.v.Terms {
+		if t.Operation == operation {
+			return vo(t)
+		}
+	}
+	panic("validated vocabulary missing operation")
+}
+func (r *resolver) defaultChoice(key string) Commitment {
+	return Commitment{r.profile.Defaults[key], Origin{Kind: "profile", Path: r.profile.ID + ".defaults." + key}}
+}
+func (r *resolver) input(ref rawRef, want string) (Reference, error) {
+	if len(ref.ids) != 1 {
+		return Reference{}, &Diagnostic{Category: "reference", Message: "expected one input participant", Reference: ref.text, At: ref.origin}
+	}
+	for _, in := range r.context.Inputs {
+		if in.ID == ref.ids[0] {
+			if in.Type != want {
+				return Reference{}, &Diagnostic{Category: "type", Message: "expected " + want + ", got " + in.Type, Reference: ref.text, At: ref.origin, Candidates: []Candidate{{in.ID, Origin{Kind: "context", Path: "inputs." + in.ID}}}}
+			}
+			return Reference{ID: "input:" + in.ID, Type: in.Type, Origin: ref.origin}, nil
+		}
+	}
+	return Reference{}, &Diagnostic{Category: "reference", Message: "unknown input", Reference: ref.text, At: ref.origin}
+}
+func unit(kind string, origin Origin) *Node {
+	return &Node{Kind: kind, Type: "unit", Origins: []Origin{origin}}
+}
+func (r *resolver) search(id string, origin Origin) *Node {
+	return &Node{Kind: "search", Type: "boolean", ID: id, Origins: []Origin{origin, r.meaning("witness")}, Success: &Commitment{true, r.meaning("witness")}, Exhaustion: &Commitment{false, r.meaning("witness")}}
+}
+func (r *resolver) stop(target string, o Origin) *Node {
+	b := true
+	n := unit("stop", o)
+	n.Target = target
+	n.Value = &b
+	n.Origins = append(n.Origins, r.meaning("witness"))
+	return n
+}
+func (r *resolver) traverse(src Reference, origin Origin, order *Origin) (*Node, Reference) {
+	n := unit("traverse", origin)
+	n.Origins = append(n.Origins, r.meaning("traverse"))
+	n.Exhaustion = &Commitment{"no_activity_on_empty", r.meaning("traverse")}
+	n.Source = &src
+	n.Binder = &Binder{r.id("occurrence"), "occurrence<int64>", origin}
+	c := r.defaultChoice("traversal_order")
+	if order != nil {
+		c = Commitment{"increasing_position", *order}
+	}
+	n.Order = &c
+	return n, Reference{ID: n.Binder.ID, Type: "int64", Projection: "value", Origin: origin}
+}
+func (r *resolver) policy(kind string) (Policy, Origin) {
+	id := r.profile.Storage[kind]
+	o := Origin{Kind: "profile", Path: r.profile.ID + ".storage." + kind}
+	for _, p := range r.profile.Policies {
+		if p.ID == id {
+			found := false
+			for _, used := range r.out.Policies {
+				if used.Policy.ID == id {
+					found = true
+				}
+			}
+			if !found {
+				r.out.Policies = append(r.out.Policies, SelectedPolicy{p, Origin{Kind: "profile", Path: r.profile.ID + ".policies." + id}})
+			}
+			return p, o
+		}
+	}
+	panic("validated profile missing policy")
+}
+func (r *resolver) create(kind string, o Origin) (*Store, *Node) {
+	p, selection := r.policy(kind)
+	s := &Store{ID: r.id("store"), Type: kind + "<int64>", Storage: Commitment{p.ID, selection}, Lookup: Commitment{p.Lookup, Origin{Kind: "profile", Path: r.profile.ID + ".policies." + p.ID + ".lookup"}}, Initial: Commitment{"empty", r.meaning("accumulate")}, Lifetime: r.defaultChoice("store_lifetime"), Update: Commitment{p.Choices["insert"], Origin{Kind: "profile", Path: r.profile.ID + ".policies." + p.ID + ".choices.insert"}}, Origin: o}
+	n := unit("create_store", o)
+	n.Store = s
+	return s, n
+}
+func (r *resolver) store(ref rawRef) (*Store, error) {
+	candidates := r.completed
+	if ref.scope == "maintained" {
+		candidates = r.maintained
+	}
+	eligible := []*Store{}
+	for _, s := range candidates {
+		if ref.storeKind == "" || s.Type == ref.storeKind+"<int64>" {
+			eligible = append(eligible, s)
+		}
+	}
+	if len(eligible) != 1 {
+		d := &Diagnostic{Category: "reference", Message: "store reference needs exactly one declaration in its applicable scope", Reference: ref.text, At: ref.origin}
+		for _, s := range eligible {
+			d.Candidates = append(d.Candidates, Candidate{s.ID, s.Origin})
+		}
+		return nil, d
+	}
+	return eligible[0], nil
+}
+func equality(left, right Reference, o Origin, sem Origin) *Node {
+	return &Node{Kind: "equality", Type: "boolean", Origins: []Origin{o, sem}, Left: &left, Right: &right, Rule: &Commitment{"exact_int64", sem}}
+}
+func (r *resolver) membership(value Reference, s *Store, t *rawTest) (*Node, error) {
+	pol, _ := r.policy(storeKind(s))
+	if t.lookup != nil && t.lookup.term.Operation != pol.Lookup {
+		return nil, &Diagnostic{Category: "policy", Message: "explicit lookup is incompatible with selected storage policy", At: t.lookup.origin}
+	}
+	sid := r.id("membership")
+	n := r.search(sid, t.origin)
+	n.Kind = "membership"
+	n.Target = sid
+	n.Lookup = &Commitment{pol.Lookup, Origin{Kind: "profile", Path: r.profile.ID + ".policies." + pol.ID + ".lookup"}}
+	n.Left = &value
+	n.Source = &Reference{ID: s.ID, Type: s.Type, Origin: t.ref.origin}
+	n.Policy = pol.ID
+	n.Origins = append(n.Origins, vo(t.term))
+	if t.lookup != nil {
+		n.Origins = append(n.Origins, t.lookup.origin, vo(t.lookup.term))
+		n.Lookup = &Commitment{pol.Lookup, t.lookup.origin}
+	}
+	if pol.Lookup == "linear" {
+		src := *n.Source
+		order := Origin{Kind: "profile", Path: r.profile.ID + ".policies." + pol.ID + ".choices.lookup_order"}
+		tr, item := r.traverse(src, t.origin, &order)
+		cmp := equality(value, item, t.origin, r.meaning("equality"))
+		branch := unit("branch", t.origin)
+		branch.Test = cmp
+		branch.Then = r.stop(sid, t.origin)
+		tr.Items = []*Node{branch}
+		n.Items = []*Node{tr}
+	} else {
+		n.Deferred = true
+		n.Rule = &Commitment{"policy_lookup_contract_only", Origin{Kind: "profile", Path: r.profile.ID + ".policies." + pol.ID + ".deferred"}}
+	}
+	return n, nil
+}
+func storeKind(s *Store) string {
+	if s.Type == "set<int64>" {
+		return "set"
+	}
+	return "sequence"
+}
+func (r *resolver) update(s *Store, v Reference, o Origin) *Node {
+	n := unit("insert", o)
+	n.Source = &Reference{ID: s.ID, Type: s.Type, Origin: o}
+	n.Left = &v
+	n.Policy = s.Storage.Value.(string)
+	n.Rule = &Commitment{"synchronous_before_advance", r.meaning("accumulate")}
+	return n
+}
+func (r *resolver) resolve(d *rawDocument) error {
+	r.out.Outcome = Outcome{Property: d.outcome.Operation, Origins: []Origin{d.origin, vo(d.outcome)}}
+	flat := []rawRef{}
+	for _, ref := range d.inputs {
+		for _, id := range ref.ids {
+			rr := ref
+			rr.ids = []string{id}
+			flat = append(flat, rr)
+		}
+	}
+	if len(flat) != len(d.outcome.Participants)-1 {
+		return &Diagnostic{Category: "participant", Message: "outcome participant count does not match vocabulary frame", At: d.origin}
+	}
+	for i, ref := range flat {
+		want := d.outcome.Participants[i].Type
+		if want == "integer_store" {
+			want = "sequence<int64>"
+		}
+		in, e := r.input(ref, want)
+		if e != nil {
+			return e
+		}
+		r.out.Outcome.Participants = append(r.out.Outcome.Participants, in)
+	}
+	root := r.search("check", d.origin)
+	r.out.Body = root
+	seq := unit("sequence", d.origin)
+	phase := r.defaultChoice("phase_order")
+	seq.Rule = &phase
+	root.Items = []*Node{seq}
+	for i, a := range d.activities {
+		r.maintained = nil
+		if a.link != nil {
+			seq.Origins = append(seq.Origins, *a.link)
+		}
+		var src Reference
+		var err error
+		if len(a.source.ids) == 0 {
+			sources := []Reference{}
+			for _, p := range r.out.Outcome.Participants {
+				if p.Type == "sequence<int64>" {
+					sources = append(sources, p)
+				}
+			}
+			if len(sources) != 1 {
+				return &Diagnostic{Category: "participant", Message: "implicit traversal source requires a unique outcome sequence", At: a.origin}
+			}
+			src = sources[0]
+		} else {
+			src, err = r.input(a.source, "sequence<int64>")
+			if err != nil {
+				return err
+			}
+		}
+		if a.kind == "build" {
+			if a.stop != nil {
+				return &Diagnostic{Category: "scope", Message: "a build is exhaustive; stopping requires a witness traversal", At: *a.stop}
+			}
+			kind := "sequence"
+			origin := a.origin
+			if a.storage != nil {
+				kind = a.storage.term.Operation
+				origin = a.storage.origin
+			}
+			s, create := r.create(kind, origin)
+			create.Origins = append(create.Origins, a.origin, vo(a.term))
+			if a.storage != nil {
+				create.Origins = append(create.Origins, vo(a.storage.term))
+			}
+			tr, v := r.traverse(src, a.origin, a.order)
+			tr.Items = []*Node{r.update(s, v, a.origin)}
+			seq.Items = append(seq.Items, create, tr)
+			r.completed = append(r.completed, s)
+			continue
+		}
+		if i != len(d.activities)-1 {
+			return &Diagnostic{Category: "scope", Message: "witness traversal must be the final activity; only completed builds export stores", At: a.origin}
+		}
+		if a.stop == nil {
+			return &Diagnostic{Category: "participant", Message: "witness traversal requires a stopping instruction", At: a.origin}
+		}
+		tr, v := r.traverse(src, a.origin, a.order)
+		tr.Origins = append(tr.Origins, vo(a.term))
+		if a.current.Span != nil {
+			v.Origin = a.current
+		}
+		var test *Node
+		var step *Node = tr
+		if a.kind == "pairs" {
+			if a.stopKind != "pair" || a.test != nil {
+				return &Diagnostic{Category: "reference", Message: "pair scope requires an equal-pair reference; no singular current value exists", Reference: "current value", At: *a.stop, Candidates: []Candidate{{tr.Binder.ID, a.first}, {"later occurrence", a.later}}}
+			}
+			tr.Binder.Origin = a.first
+			v.Origin = a.first
+			inner, w := r.traverse(src, a.later, nil)
+			inner.Relative = &Relative{tr.Binder.ID, Commitment{"strictly_greater_position_same_source", r.meaning("relative")}}
+			pairOrder := r.defaultChoice("pair_order")
+			tr.Rule = &pairOrder
+			test = equality(v, w, a.origin, vo(a.term))
+			tr.Items = []*Node{inner}
+			step = inner
+		} else {
+			if a.stopKind != "value" {
+				return &Diagnostic{Category: "reference", Message: "equal-pair reference requires two occurrence declarations", At: *a.stop}
+			}
+			if a.storage != nil {
+				s, create := r.create(a.storage.term.Operation, a.storage.origin)
+				create.Origins = append(create.Origins, vo(a.storage.term))
+				seq.Items = append(seq.Items, create)
+				r.maintained = append(r.maintained, s)
+			}
+			if a.test == nil {
+				return &Diagnostic{Category: "participant", Message: "matching value requires a declared test", At: *a.stop}
+			}
+			if a.test.kind == "equality" {
+				right, e := r.input(a.test.ref, "int64")
+				if e != nil {
+					return e
+				}
+				test = equality(v, right, a.test.origin, vo(a.test.term))
+				if a.test.lookup != nil {
+					return &Diagnostic{Category: "policy", Message: "lookup modifier requires a membership test", At: a.test.lookup.origin}
+				}
+			} else {
+				s, e := r.store(a.test.ref)
+				if e != nil {
+					return e
+				}
+				test, e = r.membership(v, s, a.test)
+				if e != nil {
+					return e
+				}
+				if a.update != nil {
+					dest, e := r.store(a.updateStore)
+					if e != nil {
+						return e
+					}
+					if dest.ID != s.ID || len(r.maintained) != 1 || r.maintained[0].ID != s.ID {
+						return &Diagnostic{Category: "scope", Message: "otherwise update must target the store tested in this maintained traversal", Reference: a.updateStore.text, At: a.updateStore.origin}
+					}
+				}
+			}
+			if a.storage != nil && a.update == nil {
+				return &Diagnostic{Category: "participant", Message: "maintaining previous values requires an otherwise update", At: a.storage.origin}
+			}
+		}
+		branch := unit("branch", *a.stop)
+		branch.Test = test
+		branch.Then = r.stop(root.ID, *a.stop)
+		if a.update != nil {
+			if len(r.maintained) != 1 {
+				return &Diagnostic{Category: "reference", Message: "it requires the conditioned value of a maintained traversal", Reference: "it", At: a.updateValue.origin}
+			}
+			vv := v
+			vv.Origin = a.updateValue.origin
+			branch.Else = r.update(r.maintained[0], vv, *a.update)
+			branch.Else.Source.Origin = a.updateStore.origin
+		}
+		step.Items = []*Node{branch}
+		seq.Items = append(seq.Items, tr)
+	}
+	if len(d.activities) == 0 || d.activities[len(d.activities)-1].kind == "build" {
+		return &Diagnostic{Category: "participant", Message: "check requires a final witness search", At: d.origin}
+	}
+	return nil
+}

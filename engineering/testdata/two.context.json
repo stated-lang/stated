@@ -1,0 +1,27 @@
+{
+  "inputs": [
+    {
+      "id": "first",
+      "forms": [
+        "the first sequence"
+      ],
+      "type": "sequence<int64>"
+    },
+    {
+      "id": "second",
+      "forms": [
+        "the second sequence"
+      ],
+      "type": "sequence<int64>"
+    }
+  ],
+  "groups": [
+    {
+      "form": "the two sequences",
+      "inputs": [
+        "first",
+        "second"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,1 @@
+Check for duplicates in the input sequence by scanning from first to last and keeping previously encountered values in a collected sequence. Stop when the current value is already present; otherwise add it to the sequence.

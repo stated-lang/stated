@@ -1,0 +1,1 @@
+Check for duplicates in the input sequence by comparing each element with every later element. Stop at the first equal pair.
