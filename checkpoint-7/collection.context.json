@@ -1,0 +1,18 @@
+{
+  "inputs": [
+    {
+      "id": "input",
+      "forms": [
+        "the input"
+      ],
+      "type": "sequence<int64>"
+    },
+    {
+      "id": "threshold",
+      "forms": [
+        "the threshold"
+      ],
+      "type": "int64"
+    }
+  ]
+}

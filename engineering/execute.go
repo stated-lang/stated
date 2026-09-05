@@ -352,7 +352,7 @@ func (e *evaluator) preflight(n *Node, path string) error {
 		if n.Source == nil || n.Left == nil || n.Rule == nil || n.Rule.Value != "synchronous_before_advance" {
 			return unsupported("unsupported insertion")
 		}
-	case "equality":
+	case "equality", "greater_than":
 		if n.Left == nil || n.Right == nil || n.Rule == nil || n.Rule.Value != "exact_int64" {
 			return unsupported("unsupported comparison")
 		}
@@ -601,7 +601,7 @@ func (e *evaluator) eval(n *Node, env *activation) (flow, error) {
 		store.values = append(store.values, value.Value)
 		e.emit(n, id, TraceEvent{Kind: "insert", Source: store.id, SourceActivation: store.activation, Position: position(at), Value: intValue(value.Value)})
 		return flow{}, nil
-	case "equality":
+	case "equality", "greater_than":
 		left, err := e.scalar(n.Left, env, n)
 		if err != nil {
 			return flow{}, err
@@ -611,7 +611,10 @@ func (e *evaluator) eval(n *Node, env *activation) (flow, error) {
 			return flow{}, err
 		}
 		result := left.Value == right.Value
-		e.emit(n, id, TraceEvent{Kind: "equality", Left: &left, Right: &right, Result: boolValue(result)})
+		if n.Kind == "greater_than" {
+			result = left.Value > right.Value
+		}
+		e.emit(n, id, TraceEvent{Kind: n.Kind, Left: &left, Right: &right, Result: boolValue(result)})
 		return flow{kind: booleanResult, value: result}, nil
 	case "branch":
 		condition, err := e.eval(n.Test, env)

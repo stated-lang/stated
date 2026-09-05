@@ -402,7 +402,8 @@ func (p *parser) production(u *termUse, start int) (*rawDocument, error) {
 	d := &rawDocument{production: u, outcome: u.term}
 	a := &rawActivity{kind: "produce", term: u.term}
 	a.source = p.sequenceRef(false)
-	p.term("values", true)
+	// A concept phrase already denotes values; bare input production keeps its noun.
+	p.term("values", a.source.expr == nil)
 	a.order = p.order()
 	p.need("into a fresh")
 	a.storage = p.term("storage", true)
@@ -418,17 +419,21 @@ func (p *parser) production(u *termUse, start int) (*rawDocument, error) {
 		p.need("each")
 		p.term("value", true)
 		p.need("only when it")
-		absent := p.term("absence", true)
-		p.need("from")
-		ref := p.term("retention_reference", true)
-		if absent != nil && ref != nil {
-			a.test = &rawTest{kind: "membership", term: absent.term, origin: absent.origin,
-				ref: rawRef{text: ref.term.Canonical, origin: ref.origin, storeKind: ref.term.Operation, scope: "result"}}
-		}
-		p.need(", using")
-		lookup := p.term("lookup", true)
-		if a.test != nil {
-			a.test.lookup = lookup
+		if relation := p.term("integer_relation", false); relation != nil {
+			a.test = &rawTest{kind: "integer_comparison", term: relation.term, origin: relation.origin, ref: p.ref(false)}
+		} else {
+			absent := p.term("absence", true)
+			p.need("from")
+			ref := p.term("retention_reference", true)
+			if absent != nil && ref != nil {
+				a.test = &rawTest{kind: "membership", term: absent.term, origin: absent.origin,
+					ref: rawRef{text: ref.term.Canonical, origin: ref.origin, storeKind: ref.term.Operation, scope: "result"}}
+			}
+			p.need(", using")
+			lookup := p.term("lookup", true)
+			if a.test != nil {
+				a.test.lookup = lookup
+			}
 		}
 	}
 	p.need(".")

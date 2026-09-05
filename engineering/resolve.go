@@ -412,18 +412,22 @@ func (r *resolver) resolveProduction(d *rawDocument) error {
 	insert.Origins = append(insert.Origins, vo(d.retention.term))
 	tr.Items = []*Node{insert}
 	if a.test != nil {
-		test, err := r.membership(value, s, a.test)
-		if err != nil {
-			return err
+		var test *Node
+		retainOnTrue := a.test.kind == "integer_comparison"
+		if retainOnTrue {
+			right, e := r.input(a.test.ref, "int64")
+			if e != nil {
+				return e
+			}
+			test = &Node{Kind: a.test.term.Operation, Type: "boolean", Left: &value, Right: &right,
+				Rule: &Commitment{"exact_int64", vo(a.test.term)}, Origins: []Origin{a.test.origin, vo(a.test.term)}}
+		} else {
+			test, err = r.membership(value, s, a.test)
+			if err != nil {
+				return err
+			}
 		}
-		// Absence controls retention by choosing the false membership path.
-		branch := unit("branch", d.retention.origin)
-		branch.Origins = append(branch.Origins, vo(a.test.term))
-		branch.Test = test
-		branch.Then = unit("sequence", d.retention.origin)
-		phase := r.defaultChoice("phase_order")
-		branch.Then.Rule = &phase
-		branch.Else = insert
+		branch := r.conditionalRetention(test, insert, retainOnTrue, d.retention.origin)
 		tr.Items = []*Node{branch}
 	}
 	ret := &Node{Kind: "return_value", Type: s.Type, Source: &Reference{ID: s.ID, Type: s.Type, Origin: d.origin},
@@ -441,4 +445,20 @@ func (r *resolver) consumeResult(producer *Node, binder Binder, consumer *Node, 
 		return nil, &Diagnostic{Category: "definition_binding", Message: "returned value cannot satisfy read-only sequence participant", At: use}
 	}
 	return &Node{Kind: "bind_result", Type: consumer.Type, Binder: &binder, Items: []*Node{producer, consumer}, Origins: []Origin{use}}, nil
+}
+
+// Both retention forms share traversal, condition evaluation, and insertion.
+// Absence reverses membership's polarity; integer relations retain on true.
+func (r *resolver) conditionalRetention(test, insert *Node, onTrue bool, origin Origin) *Node {
+	branch := unit("branch", origin)
+	branch.Origins = append(branch.Origins, test.Origins...)
+	branch.Test = test
+	skip := unit("sequence", origin)
+	phase := r.defaultChoice("phase_order")
+	skip.Rule = &phase
+	branch.Then, branch.Else = insert, skip
+	if !onTrue {
+		branch.Then, branch.Else = skip, insert
+	}
+	return branch
 }

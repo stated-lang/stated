@@ -64,7 +64,8 @@ type Profile struct {
 // Frames seal the semantic operations and categories, not technical spellings.
 // The manifest supplies all admitted spellings; no executable callbacks exist.
 var frames = map[string]map[string][]Participant{
-	"sequence_concept":    {"produce": {{"source", "sequence<int64>"}, {"result", "sequence<int64>"}}},
+	"sequence_concept":    {"produce": {{"source", "sequence<int64>"}, {"result", "sequence<int64>"}}, "parameterized_produce": {{"parameter", "int64"}, {"source", "sequence<int64>"}, {"result", "sequence<int64>"}}},
+	"integer_relation":    {"greater_than": {{"left", "int64"}, {"right", "int64"}, {"result", "boolean"}}},
 	"retention_reference": {"sequence": {{"store", "sequence<int64>"}}},
 	"production":          {"produce": {{"source", "sequence<int64>"}, {"result", "sequence<int64>"}}},
 	"retention":           {"retain": {{"value", "int64"}, {"store", "sequence<int64>"}}},
@@ -196,7 +197,11 @@ func validate(v Vocabulary, p Profile, c Context) error {
 		}
 		operations[t.Category+"/"+t.Operation] = true
 		f, ok := frames[t.Category][t.Operation]
-		if !ok || !reflect.DeepEqual(f, t.Participants) {
+		matchesFrame := reflect.DeepEqual(f, t.Participants)
+		if t.Category == "sequence_concept" {
+			matchesFrame = sameFrame(f, t.Participants)
+		}
+		if !ok || !matchesFrame {
 			return metadataError(path, "unsupported category, operation, or participant frame")
 		}
 		if t.ID == "" || ids[t.ID] || t.Definition == "" || t.Canonical == "" || len(t.Forms) == 0 {
@@ -226,7 +231,7 @@ func validate(v Vocabulary, p Profile, c Context) error {
 	required := []string{}
 	for category, ops := range frames {
 		// Collection vocabulary is opt-in; historical manifests remain valid.
-		if category == "sequence_concept" || category == "production" || category == "retention" || category == "absence" || category == "retention_reference" {
+		if category == "integer_relation" || category == "sequence_concept" || category == "production" || category == "retention" || category == "absence" || category == "retention_reference" {
 			continue
 		}
 		for op := range ops {
@@ -239,7 +244,7 @@ func validate(v Vocabulary, p Profile, c Context) error {
 			return metadataError("vocabulary", "missing category/operation "+key)
 		}
 	}
-	for _, family := range [][]string{{"comparison", "construction", "traversal"}, {"pair_match", "value_match", "value"}} {
+	for _, family := range [][]string{{"comparison", "construction", "traversal"}, {"pair_match", "value_match", "value"}, {"absence", "integer_relation"}} {
 		seen := []string{}
 		for _, category := range family {
 			for _, form := range forms[category] {
@@ -323,4 +328,24 @@ func validate(v Vocabulary, p Profile, c Context) error {
 		}
 	}
 	return nil
+}
+
+// Participant names are semantic roles; their metadata order is immaterial.
+func sameFrame(want, got []Participant) bool {
+	if len(want) != len(got) {
+		return false
+	}
+	seen := map[string]string{}
+	for _, p := range got {
+		if _, exists := seen[p.Name]; exists {
+			return false
+		}
+		seen[p.Name] = p.Type
+	}
+	for _, p := range want {
+		if seen[p.Name] != p.Type {
+			return false
+		}
+	}
+	return true
 }

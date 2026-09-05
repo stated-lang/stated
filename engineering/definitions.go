@@ -116,11 +116,24 @@ func newDefinitionLibrary(v Vocabulary, p Profile) (*definitionLibrary, error) {
 				if !ok {
 					return nil, definitionError("definition", x.Definition, "missing referenced definition")
 				}
-				if d.Result != "sequence<int64>" || len(d.Participants) != 1 || d.Participants[0].Type != "sequence<int64>" || d.Participants[0].Access != "read_only" {
-					return nil, definitionError("definition_type", d.ID, "sequence concept requires one read-only integer sequence and a sequence result")
+				actuals := map[string]Reference{}
+				for _, participant := range term.Participants {
+					if participant.Name != "result" {
+						actuals[participant.Name] = Reference{ID: "frame:" + participant.Name, Type: participant.Type}
+					}
 				}
-				if _, err := l.bind(x, map[string]Reference{"source": {ID: "frame:source", Type: "sequence<int64>"}}); err != nil {
+				if d.Result != "sequence<int64>" || len(d.Participants) != len(actuals) {
+					return nil, definitionError("definition_type", d.ID, "sequence concept signature must match its input frame and sequence result")
+				}
+				if _, err := l.bind(x, actuals); err != nil {
 					return nil, err
+				}
+				used := map[string]bool{}
+				for _, binding := range x.Bindings {
+					used[binding.Actual] = true
+				}
+				if len(used) != len(actuals) {
+					return nil, definitionError("definition_binding", d.ID, "each concept input role must be bound exactly once")
 				}
 				continue
 			}

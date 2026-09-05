@@ -1,0 +1,1 @@
+Determine whether the candidate belongs to the values above the threshold in the input sequence by searching those values in encounter order for a value equal to the candidate. Stop at the first matching value.

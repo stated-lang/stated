@@ -1,11 +1,12 @@
 package engineering
 
 // A sequence expression is either an ordinary context reference (rawRef.ids),
-// a concept followed by its source, or an explicit reference to a visible result.
+// a concept with its grammatical participants, or a reference to a visible result.
 // Nested operands do not export their own result into the enclosing discourse.
 type rawSequence struct {
 	concept        *termUse
 	source         rawRef
+	parameter      rawRef
 	referenceTerms []string
 }
 
@@ -75,8 +76,13 @@ func (p *parser) sequenceRef(group bool) rawRef {
 	if c.concept == nil {
 		return c.ref
 	}
+	var parameter rawRef
+	if c.concept.term.Operation == "parameterized_produce" {
+		parameter = p.ref(false)
+		p.need("in")
+	}
 	source := p.sequenceRef(false)
-	return rawRef{text: c.concept.term.Canonical, origin: p.span(start), expr: &rawSequence{concept: c.concept, source: source}}
+	return rawRef{text: c.concept.term.Canonical, origin: p.span(start), expr: &rawSequence{concept: c.concept, source: source, parameter: parameter}}
 }
 
 type sequenceBinding struct {
@@ -118,11 +124,20 @@ func (r *resolver) participant(raw rawRef, want string) (Reference, error) {
 		ref.Origin = raw.origin
 		return ref, nil
 	}
+	actuals := map[string]Reference{}
+	if x.concept.term.Operation == "parameterized_produce" {
+		parameter, err := r.input(x.parameter, "int64")
+		if err != nil {
+			return Reference{}, err
+		}
+		actuals["parameter"] = parameter
+	}
 	src, err := r.participant(x.source, "sequence<int64>")
 	if err != nil {
 		return Reference{}, err
 	}
-	producer, err := r.instantiate(*x.concept.term.Realization, map[string]Reference{"source": src}, x.concept.origin)
+	actuals["source"] = src
+	producer, err := r.instantiate(*x.concept.term.Realization, actuals, x.concept.origin)
 	if err != nil {
 		return Reference{}, err
 	}
