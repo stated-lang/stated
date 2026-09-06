@@ -253,16 +253,13 @@ func TestCheckpoint35MembershipIsSourceDefinedAndRestorable(t *testing.T) {
 func TestCheckpoint35TraceOffDoesNotBuildWorklistSnapshots(t *testing.T) {
 	d := compile35(t, fifoAdmission35, nil)
 	inputs := map[string]RuntimeValue{"seeds": RuntimeSequence([]int64{1}), "reference": RuntimeSequence([]int64{2, 3})}
-	observed := 0
-	pendingSnapshotObserved = func() { observed++ }
-	t.Cleanup(func() { pendingSnapshotObserved = nil })
 	untraced, err := Execute(d, inputs, ExecutionOptions{StepBudget: DefaultStepBudget, Trace: false})
-	if err != nil || observed != 0 || untraced.Collection == nil || !reflect.DeepEqual(*untraced.Collection, []int64{1, 2, 3}) {
-		t.Fatalf("untraced snapshots/result = %d/%v/%#v", observed, err, untraced.Collection)
+	if err != nil || untraced.pendingSnapshots != 0 || untraced.Collection == nil || !reflect.DeepEqual(*untraced.Collection, []int64{1, 2, 3}) {
+		t.Fatalf("untraced snapshots/result = %d/%v/%#v", untraced.pendingSnapshots, err, untraced.Collection)
 	}
 	traced, err := Execute(d, inputs, ExecutionOptions{StepBudget: DefaultStepBudget, Trace: true})
-	if err != nil || observed == 0 || traced.Steps != untraced.Steps || !reflect.DeepEqual(*traced.Collection, *untraced.Collection) {
-		t.Fatalf("traced seam/steps/result = %d/%d/%d/%v", observed, traced.Steps, untraced.Steps, err)
+	if err != nil || traced.pendingSnapshots == 0 || traced.Steps != untraced.Steps || !reflect.DeepEqual(*traced.Collection, *untraced.Collection) {
+		t.Fatalf("traced seam/steps/result = %d/%d/%d/%v", traced.pendingSnapshots, traced.Steps, untraced.Steps, err)
 	}
 	legacy := compile35(t, fifoWorklist34, nil)
 	legacyOff, _ := Execute(legacy, inputs, ExecutionOptions{StepBudget: DefaultStepBudget, Trace: false})

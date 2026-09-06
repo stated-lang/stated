@@ -1087,9 +1087,12 @@ func (p *parser) stop(a *rawActivity) {
 func (p *parser) production(u *termUse, start int) (*rawDocument, error) {
 	d := &rawDocument{production: u, outcome: u.term}
 	a := &rawActivity{kind: "produce", term: u.term}
+	valuesBeforeSource := p.eat("the values in")
 	a.source = p.sequenceRef(false)
 	// A concept phrase already denotes values; bare input production keeps its noun.
-	p.term("values", a.source.expr == nil && a.source.prepared == 0)
+	if !valuesBeforeSource {
+		p.term("values", a.source.expr == nil && a.source.prepared == 0)
+	}
 	a.order = p.order()
 	p.need("into a fresh")
 	a.storage = p.term("storage", true)

@@ -8,6 +8,56 @@ type rawSequence struct {
 	source         rawRef
 	parameter      rawRef
 	referenceTerms []string
+	rowPosition    *rawScalar
+	nestedSource   *rawRef
+}
+
+// parameterizedSequenceParticipants recognizes the existing integer-source
+// frame and the one bounded nested-source frame. Role names, not declaration
+// order or vocabulary spelling, map the call.
+func parameterizedSequenceParticipants(t Term) (string, string, string, bool) {
+	if t.Category != "sequence_concept" || t.Operation != "parameterized_produce" || len(t.Participants) != 3 {
+		return "", "", "", false
+	}
+	roles := map[string]string{}
+	for _, p := range t.Participants {
+		if _, duplicate := roles[p.Name]; duplicate {
+			return "", "", "", false
+		}
+		roles[p.Name] = p.Type
+	}
+	if roles["parameter"] != "int64" || roles["result"] != "sequence<int64>" || (roles["source"] != "sequence<int64>" && roles["source"] != "sequence<sequence<int64>>") {
+		return "", "", "", false
+	}
+	return "parameter", roles["source"], "source", true
+}
+
+func (p *parser) nestedSequenceRef() rawRef {
+	start := p.pos
+	choices := []rawRef{}
+	ends := []int{}
+	for _, in := range p.c.Inputs {
+		for _, form := range in.Forms {
+			p.pos = start
+			if p.eat(form) {
+				choices = append(choices, rawRef{text: form, origin: p.span(start), ids: []string{in.ID}})
+				ends = append(ends, p.pos)
+			}
+		}
+	}
+	p.pos = start
+	if len(choices) != 1 {
+		d := &Diagnostic{Category: "reference", Message: "nested-sequence source needs exactly one admitted existing reference", Reference: p.tokens[start].text, At: p.at()}
+		for _, choice := range choices {
+			d.Candidates = append(d.Candidates, Candidate{ID: choice.ids[0], Declaration: Origin{Kind: "context", Path: "inputs." + choice.ids[0]}})
+		}
+		if p.err == nil {
+			p.err = d
+		}
+		return rawRef{origin: p.at()}
+	}
+	p.pos = ends[0]
+	return choices[0]
 }
 
 func (p *parser) sequenceRef(group bool) rawRef {
@@ -15,6 +65,12 @@ func (p *parser) sequenceRef(group bool) rawRef {
 		return rawRef{origin: p.at()}
 	}
 	start := p.pos
+	if p.eat("the sequence at position") {
+		position := p.scalarExpression(false)
+		p.need("in")
+		source := p.nestedSequenceRef()
+		return rawRef{text: "the sequence at position", origin: p.span(start), expr: &rawSequence{rowPosition: position, nestedSource: &source}}
+	}
 	// Select by admitted phrases, never by type or textual proximity. Competing
 	// input/concept/reference phrases are rejected rather than given precedence.
 	type choice struct {
@@ -169,6 +225,23 @@ func (r *resolver) participant(raw rawRef, want string) (Reference, error) {
 		return Reference{}, &Diagnostic{Category: "type", Message: "sequence expression cannot supply " + want, At: raw.origin}
 	}
 	x := raw.expr
+	if x.rowPosition != nil {
+		source, err := r.input(*x.nestedSource, "sequence<sequence<int64>>")
+		if err != nil {
+			return Reference{}, err
+		}
+		position, err := r.resolveScalarExpressionWithState(x.rowPosition, nil, nil)
+		if err != nil {
+			return Reference{}, err
+		}
+		if position.Type != "int64" {
+			return Reference{}, &Diagnostic{Category: "type", Message: "row-selection position must return int64", At: x.rowPosition.origin}
+		}
+		producer := &Node{Kind: "row_read", Type: "sequence<int64>", ID: r.id("rowRead"), Source: &source, Items: []*Node{position}, Rule: &Commitment{"zero_based_checked_row_selection", raw.origin}, Origins: []Origin{raw.origin}}
+		binder := Binder{ID: r.id("rowResult"), Type: "sequence<int64>", Origin: raw.origin}
+		r.sequenceBindings = append(r.sequenceBindings, sequenceBinding{producer, binder})
+		return Reference{ID: binder.ID, Type: binder.Type, Origin: raw.origin}, nil
+	}
 	if x.concept == nil {
 		candidates := []Reference{}
 		declarations := []Candidate{}
@@ -210,7 +283,11 @@ func (r *resolver) participant(raw rawRef, want string) (Reference, error) {
 		}
 		actuals["parameter"] = parameter
 	}
-	src, err := r.participant(x.source, "sequence<int64>")
+	_, sourceType, _, parameterized := parameterizedSequenceParticipants(x.concept.term)
+	if !parameterized {
+		sourceType = "sequence<int64>"
+	}
+	src, err := r.participant(x.source, sourceType)
 	if err != nil {
 		return Reference{}, err
 	}

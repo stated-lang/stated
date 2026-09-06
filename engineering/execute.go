@@ -15,6 +15,7 @@ type RuntimeValue struct {
 	integer  int64
 	pair     Pair
 	sequence []int64
+	nested   [][]int64
 }
 
 func RuntimeInt(n int64) RuntimeValue { return RuntimeValue{typ: "int64", integer: n} }
@@ -23,6 +24,9 @@ func RuntimePair(first, second int64) RuntimeValue {
 }
 func RuntimeSequence(values []int64) RuntimeValue {
 	return RuntimeValue{typ: "sequence<int64>", sequence: values}
+}
+func RuntimeNestedSequence(values [][]int64) RuntimeValue {
+	return RuntimeValue{typ: "sequence<sequence<int64>>", nested: values}
 }
 
 // Pair is the one bounded immutable product value supported by the runtime.
@@ -46,6 +50,9 @@ type Execution struct {
 	Pair       *Pair        `json:"-"`
 	Steps      uint64       `json:"steps"`
 	Trace      []TraceEvent `json:"trace,omitempty"`
+	// Package-private counters make trace-allocation tests execution-local.
+	pendingSnapshots uint64
+	rowSnapshots     uint64
 }
 
 // MarshalJSON preserves historical boolean/sequence shapes and gives integer
@@ -191,6 +198,26 @@ func DecodeRuntimeInputs(data []byte, inputs []Input) (map[string]RuntimeValue, 
 				}
 			}
 			out[key] = RuntimeSequence(values)
+		case "sequence<sequence<int64>>":
+			var rows []json.RawMessage
+			if b[0] != '[' || json.Unmarshal(b, &rows) != nil {
+				return nil, inputError(key, "expected sequence of integer sequences")
+			}
+			values := make([][]int64, len(rows))
+			for i, row := range rows {
+				trimmed := bytes.TrimSpace(row)
+				var elements []json.RawMessage
+				if len(trimmed) == 0 || trimmed[0] != '[' || json.Unmarshal(trimmed, &elements) != nil {
+					return nil, inputError(key, fmt.Sprintf("row %d must be an integer sequence", i))
+				}
+				values[i] = make([]int64, len(elements))
+				for j, element := range elements {
+					if bytes.Equal(bytes.TrimSpace(element), []byte("null")) || json.Unmarshal(element, &values[i][j]) != nil {
+						return nil, inputError(key, fmt.Sprintf("row %d element %d must be a signed 64-bit integer", i, j))
+					}
+				}
+			}
+			out[key] = RuntimeNestedSequence(values)
 		default:
 			return nil, inputError(key, "unsupported runtime input type: "+in.Type)
 		}
@@ -212,6 +239,11 @@ type runtimeSequence struct {
 	values      []int64
 	mutable     bool
 	declaration *Node
+}
+type runtimeNestedSequence struct {
+	id         string
+	activation uint64
+	rows       [][]int64
 }
 type pendingOccurrence struct {
 	id     uint64
@@ -236,6 +268,7 @@ type cell struct {
 	pair             Pair
 	pairValue        bool
 	sequence         *runtimeSequence
+	nested           *runtimeNestedSequence
 	position         *int
 	occurrence       uint64
 	worklist         *runtimeWorklist
@@ -351,7 +384,7 @@ func (e *evaluator) emitWorklist(n *Node, act uint64, event TraceEvent, work *ru
 	if !e.options.Trace {
 		return
 	}
-	event.Pending = pendingSnapshot(work)
+	event.Pending = e.pendingSnapshot(work)
 	e.emit(n, act, event)
 }
 func boolValue(v bool) *bool   { return &v }
@@ -370,6 +403,7 @@ func Execute(c *Composition, inputs map[string]RuntimeValue, options ExecutionOp
 	}
 	root := &activation{values: map[string]cell{}}
 	declared := map[string]bool{}
+	var nestedInputActivation uint64
 	for _, in := range c.Inputs {
 		declared[in.ID] = true
 		v, ok := inputs[in.ID]
@@ -386,6 +420,9 @@ func Execute(c *Composition, inputs map[string]RuntimeValue, options ExecutionOp
 			root.values["input:"+in.ID] = cell{pair: v.pair, pairValue: true}
 		case "sequence<int64>":
 			root.values["input:"+in.ID] = cell{sequence: &runtimeSequence{id: "input:" + in.ID, values: v.sequence}}
+		case "sequence<sequence<int64>>":
+			nestedInputActivation++
+			root.values["input:"+in.ID] = cell{nested: &runtimeNestedSequence{id: "input:" + in.ID, activation: nestedInputActivation, rows: v.nested}}
 		default:
 			return e.execution, inputError(in.ID, "unsupported input type")
 		}
@@ -495,7 +532,7 @@ func (e *evaluator) preflight(n *Node, path string) error {
 		if n.ID == "" || n.Rule == nil || !((n.Type == "sequence<int64>" && n.Rule.Value == "copy_on_return") || ((n.Type == "int64" || n.Type == "pair<int64,int64>") && n.Rule.Value == "copy_value")) {
 			return unsupported("unsupported value scope")
 		}
-	case "create_accumulator", "replace_accumulator", "checked_add_store", "checked_add_value", "checked_subtract_value", "checked_divide_value", "indexed_read", "sequence_length", "integer_literal", "integer_value", "return_integer", "return_pair", "construct_pair", "first_component", "second_component":
+	case "create_accumulator", "replace_accumulator", "checked_add_store", "checked_add_value", "checked_subtract_value", "checked_divide_value", "indexed_read", "row_read", "sequence_length", "integer_literal", "integer_value", "return_integer", "return_pair", "construct_pair", "first_component", "second_component":
 		if err := e.preflightScalar(n); err != nil {
 			return err
 		}
@@ -694,6 +731,17 @@ func (e *evaluator) source(ref *Reference, env *activation, n *Node) (*runtimeSe
 	return v.sequence, nil
 }
 
+func (e *evaluator) nestedSource(ref *Reference, env *activation, n *Node) (*runtimeNestedSequence, error) {
+	if ref == nil {
+		return nil, e.fail("execution_state", "missing nested-sequence reference", n)
+	}
+	v, ok := env.lookup(ref.ID)
+	if !ok || v.nested == nil {
+		return nil, e.fail("execution_state", "unbound nested-sequence reference: "+ref.ID, n)
+	}
+	return v.nested, nil
+}
+
 // evaluateItems sequences activities and propagates returned values or control.
 func (e *evaluator) evaluateItems(items []*Node, env *activation) (flow, error) {
 	for _, child := range items {
@@ -775,7 +823,7 @@ func (e *evaluator) eval(n *Node, env *activation) (flow, error) {
 	e.next++
 	id := e.next
 	switch n.Kind {
-	case "create_accumulator", "replace_accumulator", "checked_add_store", "checked_add_value", "checked_subtract_value", "checked_divide_value", "indexed_read", "sequence_length", "integer_literal", "integer_value", "return_integer", "return_pair", "construct_pair", "first_component", "second_component":
+	case "create_accumulator", "replace_accumulator", "checked_add_store", "checked_add_value", "checked_subtract_value", "checked_divide_value", "indexed_read", "row_read", "sequence_length", "integer_literal", "integer_value", "return_integer", "return_pair", "construct_pair", "first_component", "second_component":
 		return e.evalScalar(n, env, id)
 	case "value_scope":
 		frame := &activation{parent: env, values: map[string]cell{}, scope: n.ID, id: id}
@@ -873,6 +921,10 @@ func (e *evaluator) eval(n *Node, env *activation) (flow, error) {
 					if source, err := e.source(&binding.Actual, env, n); err == nil {
 						trace.Source, trace.SourceActivation = source.id, source.activation
 					}
+				} else if binding.Actual.Type == "sequence<sequence<int64>>" {
+					if source, err := e.nestedSource(&binding.Actual, env, n); err == nil {
+						trace.Source, trace.SourceActivation = source.id, source.activation
+					}
 				}
 				entered.Bindings = append(entered.Bindings, trace)
 			}
@@ -896,6 +948,8 @@ func (e *evaluator) eval(n *Node, env *activation) (flow, error) {
 		} else if out.kind == sequenceResult && n.Type == "sequence<int64>" {
 			event.ResultType = n.Type
 			event.Length = position(len(out.sequence.values))
+			event.Source = out.sequence.id
+			event.SourceActivation = out.sequence.activation
 		} else if out.kind == targetedStop {
 			event.Reason = "propagated_stop"
 		} else {
@@ -1196,12 +1250,8 @@ func pendingValues(work *runtimeWorklist) []int64 {
 	return values
 }
 
-var pendingSnapshotObserved func()
-
-func pendingSnapshot(work *runtimeWorklist) *[]int64 {
-	if pendingSnapshotObserved != nil {
-		pendingSnapshotObserved()
-	}
+func (e *evaluator) pendingSnapshot(work *runtimeWorklist) *[]int64 {
+	e.execution.pendingSnapshots++
 	values := pendingValues(work)
 	return &values
 }

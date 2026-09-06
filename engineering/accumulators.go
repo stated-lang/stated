@@ -82,6 +82,10 @@ func (e *evaluator) preflightScalar(n *Node) error {
 		if n.Type != "int64" || n.ID == "" || n.Source == nil || n.Source.Type != "sequence<int64>" || len(n.Items) != 1 || n.Items[0] == nil || n.Items[0].Type != "int64" || n.Rule == nil || n.Rule.Value != "zero_based_checked_read" {
 			return bad()
 		}
+	case "row_read":
+		if n.Type != "sequence<int64>" || n.ID == "" || n.Source == nil || n.Source.Type != "sequence<sequence<int64>>" || len(n.Items) != 1 || n.Items[0] == nil || n.Items[0].Type != "int64" || n.Rule == nil || n.Rule.Value != "zero_based_checked_row_selection" {
+			return bad()
+		}
 	case "sequence_length":
 		if n.Type != "int64" || n.ID == "" || n.Source == nil || n.Source.Type != "sequence<int64>" || len(n.Items) != 0 || n.Rule == nil || n.Rule.Value != "stored_sequence_length" {
 			return bad()
@@ -167,9 +171,9 @@ func (e *evaluator) evalScalar(n *Node, env *activation, id uint64) (flow, error
 			return flow{}, err
 		}
 		if n.Kind == "return_integer" {
-			e.emit(n, id, TraceEvent{Kind: "integer_return", Source: operand.Source, SourceActivation: operand.SourceActivation, Value: intValue(operand.Value), ResultType: "int64"})
+			e.emit(n, id, TraceEvent{Kind: "integer_return", Source: operand.Source, SourceActivation: operand.SourceActivation, Value: intValue(operand.Value), Occurrence: operand.Occurrence, ResultType: "int64"})
 		}
-		return flow{kind: integerResult, integer: operand.Value, scalarReference: operand.Reference, scalarSource: operand.Source, scalarActivation: operand.SourceActivation, scalarPosition: operand.Position}, nil
+		return flow{kind: integerResult, integer: operand.Value, scalarReference: operand.Reference, scalarSource: operand.Source, scalarActivation: operand.SourceActivation, scalarPosition: operand.Position, scalarOccurrence: operand.Occurrence}, nil
 	case "return_pair":
 		value, source, activation, err := e.pair(n.Source, env, n)
 		if err != nil {
@@ -299,6 +303,37 @@ func (e *evaluator) evalScalar(n *Node, env *activation, id uint64) (flow, error
 		operand := TraceOperand{Reference: positionResult.scalarReference, ReferenceActivation: env.referenceActivation(positionResult.scalarReference), Value: attempted, Source: positionResult.scalarSource, SourceActivation: positionResult.scalarActivation, Position: positionResult.scalarPosition}
 		e.emit(n, id, TraceEvent{Kind: "indexed_read", Source: source.id, SourceActivation: source.activation, Position: position(index), Length: position(len(source.values)), Value: intValue(value), Left: &operand, ResultType: "int64"})
 		return flow{kind: integerResult, integer: value, scalarReference: n.ID, scalarSource: n.ID, scalarActivation: id}, nil
+	case "row_read":
+		positionResult, err := e.eval(n.Items[0], env)
+		if err != nil {
+			return flow{}, err
+		}
+		if positionResult.kind != integerResult {
+			return flow{}, e.fail("execution_state", "row-selection position must return integer", n)
+		}
+		// Position completes before this separately charged constant-time access.
+		if err := e.charge(n); err != nil {
+			return flow{}, err
+		}
+		source, err := e.nestedSource(n.Source, env, n)
+		if err != nil {
+			return flow{}, err
+		}
+		attempted := positionResult.integer
+		if attempted < 0 || attempted >= int64(len(source.rows)) {
+			return flow{}, e.fail("execution_bounds", fmt.Sprintf("row-selection position %d is outside outer sequence length %d", attempted, len(source.rows)), n)
+		}
+		index := int(attempted)
+		row := &runtimeSequence{id: fmt.Sprintf("%s/row/%d", source.id, index), activation: id, values: source.rows[index]}
+		event := TraceEvent{Kind: "row_read", Source: source.id, SourceActivation: source.activation, Position: position(index), Length: position(len(row.values)), ResultType: "sequence<int64>", Left: &TraceOperand{Reference: positionResult.scalarReference, ReferenceActivation: env.referenceActivation(positionResult.scalarReference), Value: attempted, Source: positionResult.scalarSource, SourceActivation: positionResult.scalarActivation, Position: positionResult.scalarPosition, Occurrence: positionResult.scalarOccurrence}}
+		if e.options.Trace {
+			e.execution.rowSnapshots++
+			contents := make([]int64, len(row.values))
+			copy(contents, row.values)
+			event.Contents = &contents
+		}
+		e.emit(n, id, event)
+		return flow{kind: sequenceResult, sequence: row}, nil
 	case "sequence_length":
 		// Node entry and this representation-observation charge form the entire
 		// operation cost. Neither depends on the number of stored elements.

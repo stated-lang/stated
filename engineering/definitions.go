@@ -87,7 +87,7 @@ func newDefinitionLibrary(v Vocabulary, p Profile) (*definitionLibrary, error) {
 		}
 		c := Context{}
 		for _, f := range d.Participants {
-			if f.Type == "sequence<int64>" {
+			if f.Type == "sequence<int64>" || f.Type == "sequence<sequence<int64>>" {
 				if f.Access != "read_only" {
 					return nil, definitionError("definition_type", d.ID, "sequence formal requires read_only access")
 				}
@@ -96,7 +96,7 @@ func newDefinitionLibrary(v Vocabulary, p Profile) (*definitionLibrary, error) {
 					return nil, definitionError("definition_type", d.ID, "pair formal requires read_only access")
 				}
 			} else if f.Type != "int64" || (f.Access != "value" && f.Access != "read_only") {
-				return nil, definitionError("definition_type", d.ID, "formal must be int64, pair<int64,int64>, or sequence<int64> with compatible access")
+				return nil, definitionError("definition_type", d.ID, "formal must be int64, pair<int64,int64>, sequence<int64>, or sequence<sequence<int64>> with compatible access")
 			}
 			c.Inputs = append(c.Inputs, Input{ID: f.ID, Forms: f.Forms, Type: f.Type})
 		}
@@ -160,6 +160,16 @@ func newDefinitionLibrary(v Vocabulary, p Profile) (*definitionLibrary, error) {
 					for _, formal := range d.Participants {
 						if formal.Access != "read_only" {
 							return nil, definitionError("definition_type", d.ID, "parameterized integer concept requires read-only formals")
+						}
+					}
+				}
+				if _, sourceType, _, parameterized := parameterizedSequenceParticipants(term); parameterized && sourceType == "sequence<sequence<int64>>" {
+					if len(d.Participants) != 2 || d.Result != "sequence<int64>" {
+						return nil, definitionError("definition_type", d.ID, "parameterized sequence concept requires two formals and a sequence<int64> result")
+					}
+					for _, formal := range d.Participants {
+						if formal.Access != "read_only" {
+							return nil, definitionError("definition_type", d.ID, "parameterized sequence concept requires read-only formals")
 						}
 					}
 				}

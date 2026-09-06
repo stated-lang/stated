@@ -224,6 +224,9 @@ func validate(v Vocabulary, p Profile, c Context) error {
 		if t.Category == "sequence_concept" || t.Category == "integer_concept" {
 			matchesFrame = sameFrame(f, t.Participants)
 		}
+		if _, _, _, parameterized := parameterizedSequenceParticipants(t); parameterized {
+			ok, matchesFrame = true, true
+		}
 		// Integer concepts retain their historical integer shapes and admit one
 		// bounded pair-state update frame for accumulation.
 		if t.Category == "integer_concept" && t.Operation == "produce" {
@@ -353,7 +356,7 @@ func validate(v Vocabulary, p Profile, c Context) error {
 	ids = map[string]bool{}
 	names := map[string]bool{}
 	for i, in := range c.Inputs {
-		if in.Type != "int64" && in.Type != "pair<int64,int64>" && in.Type != "sequence<int64>" && in.Type != "boolean" && in.Type != "sequence<boolean>" {
+		if in.Type != "int64" && in.Type != "pair<int64,int64>" && in.Type != "sequence<int64>" && in.Type != "sequence<sequence<int64>>" && in.Type != "boolean" && in.Type != "sequence<boolean>" {
 			return metadataError(fmt.Sprintf("context.inputs[%d]", i), "unknown input type")
 		}
 		if in.ID == "" || ids[in.ID] || len(in.Forms) == 0 {

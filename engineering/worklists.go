@@ -9,7 +9,11 @@ func (r *resolver) resolveWorklist(d *rawDocument) error {
 	if err != nil {
 		return err
 	}
-	expansionSource, err := r.participant(w.expansionSource, "sequence<int64>")
+	_, expansionSourceType, _, ok := parameterizedSequenceParticipants(w.expansion.term)
+	if !ok {
+		return &Diagnostic{Category: "type", Message: "worklist expansion requires an int64 parameter, supported sequence source, and sequence<int64> result", At: w.expansion.origin}
+	}
+	expansionSource, err := r.participant(w.expansionSource, expansionSourceType)
 	if err != nil {
 		return err
 	}
