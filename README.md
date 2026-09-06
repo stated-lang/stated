@@ -1,8 +1,19 @@
-# defdesc2 — checkpoint 1
+# defdesc2
 
 A small deterministic controlled-English compiler and interpreter, implemented in
 Go using only its standard library. Functions obtain meaning from their declared
 bodies. The compiler does not attach behavior to familiar names.
+
+The repository contains two related implementations: the original expression
+language under `language/` and the progressively extended engineering composition
+model under `engineering/`. See the [documentation index](docs/README.md) for
+the specifications, chronological checkpoint handoffs, execution notes, and
+historical proposals.
+
+The `examples/` directory contains runnable source programs for the original
+expression-language CLI. Checkpoint-specific prose, metadata, sources, and runtime
+inputs live together under `docs/checkpoints/`; historical designs live under
+`docs/proposals/`.
 
 Requires Go 1.24 or later. Run from the repository root:
 
@@ -27,7 +38,7 @@ must fit signed 64-bit range, without a leading plus. No floating-point conversi
 occurs. Success prints one typed value to stdout and exits 0. Errors print a JSON
 diagnostic (`Category`, `Message`, `Location` with `Offset`, `Line`, `Column`) to
 stderr and exit nonzero. CLI usage and file errors add `usage` and `io` categories
-to the language diagnostic categories in [SPEC.md](SPEC.md).
+to the language diagnostic categories in [SPEC.md](docs/checkpoints/checkpoint-1/SPEC.md).
 
 `language.Compile(source)` parses and checks the whole document, including both
 branches and all call-graph components. `Program.Run(entry, []language.Value)`
@@ -55,8 +66,14 @@ argument once into a new value slice, then evaluates the resolved callee body.
 This is a source-review finding; returned values in this pure terminating language
 alone do not prove evaluation order or evaluation counts.
 
-This is only checkpoint 1. It has no arithmetic, comparisons, collections,
-mutation, loops, recursion, generics, effects, optimizer, code generator, or grammar
-extensions. Parsing, checking, and evaluation use recursive Go functions; there
-is no resource quota for adversarially deep or expensive inputs. See
-[CHECKPOINT-1.md](CHECKPOINT-1.md) for the verified handoff.
+## Original expression-language boundary
+
+The commands and API above describe checkpoint 1's expression language. That
+language has no arithmetic, comparisons, collections, mutation, loops, recursion,
+generics, effects, optimizer, code generator, or grammar extensions. Parsing,
+checking, and evaluation use recursive Go functions; there is no resource quota
+for adversarially deep or expensive inputs. See the
+[checkpoint 1 handoff](docs/checkpoints/checkpoint-1/CHECKPOINT-1.md) and [language specification](docs/checkpoints/checkpoint-1/SPEC.md).
+
+Later checkpoint documents describe the separate engineering composition model;
+the [checkpoint 14 handoff](docs/checkpoints/checkpoint-14/CHECKPOINT-14.md) is the latest record.

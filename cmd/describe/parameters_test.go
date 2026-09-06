@@ -17,9 +17,9 @@ func TestParameterizedSequenceCLI(t *testing.T) {
 			context = "collection.context.json"
 			input = "collection.inputs.json"
 		}
-		base := []string{"-source", "../../checkpoint-7/" + name + ".txt", "-context", "../../checkpoint-7/" + context, "-vocabulary", "../../checkpoint-7/vocabulary.json", "-profile", "../../engineering/testdata/profile.json"}
+		base := []string{"-source", "../../docs/checkpoints/checkpoint-7/" + name + ".txt", "-context", "../../docs/checkpoints/checkpoint-7/" + context, "-vocabulary", "../../docs/checkpoints/checkpoint-7/vocabulary.json", "-profile", "../../engineering/testdata/profile.json"}
 		for _, trace := range []bool{false, true} {
-			args := append(append([]string{}, base...), "-execute", "-inputs", "../../checkpoint-7/"+input)
+			args := append(append([]string{}, base...), "-execute", "-inputs", "../../docs/checkpoints/checkpoint-7/"+input)
 			if trace {
 				args = append(args, "-trace")
 			}
@@ -81,7 +81,7 @@ func TestParameterizedSequenceCLI(t *testing.T) {
 		}
 		out.Reset()
 		errout.Reset()
-		if run(append(base, "-execute", "-inputs", "../../checkpoint-7/"+input, "-steps", "5"), &out, &errout) != 1 || out.Len() != 0 || !bytes.Contains(errout.Bytes(), []byte(`"category":"execution_budget"`)) {
+		if run(append(base, "-execute", "-inputs", "../../docs/checkpoints/checkpoint-7/"+input, "-steps", "5"), &out, &errout) != 1 || out.Len() != 0 || !bytes.Contains(errout.Bytes(), []byte(`"category":"execution_budget"`)) {
 			t.Fatal("budget", &out, &errout)
 		}
 	}

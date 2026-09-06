@@ -23,10 +23,10 @@ func TestIntegerOperandCLI(t *testing.T) {
 		{"sum", "conditional.context", "empty-overflow", []int64{}, 0, 0, ""},
 		{"sum", "conditional.context", "reached-overflow", nil, 0, 0, "execution_overflow"},
 	} {
-		base := []string{"-source", "../../checkpoint-10/" + tc.source + ".txt", "-context", "../../checkpoint-10/" + tc.context + ".json", "-vocabulary", "../../checkpoint-10/vocabulary.json", "-profile", "../../engineering/testdata/profile.json"}
+		base := []string{"-source", "../../docs/checkpoints/checkpoint-10/" + tc.source + ".txt", "-context", "../../docs/checkpoints/checkpoint-10/" + tc.context + ".json", "-vocabulary", "../../docs/checkpoints/checkpoint-10/vocabulary.json", "-profile", "../../engineering/testdata/profile.json"}
 		var steps uint64
 		for _, trace := range []bool{false, true} {
-			args := append(append([]string{}, base...), "-execute", "-inputs", "../../checkpoint-10/"+tc.input+".json")
+			args := append(append([]string{}, base...), "-execute", "-inputs", "../../docs/checkpoints/checkpoint-10/"+tc.input+".json")
 			if trace {
 				args = append(args, "-trace")
 			}

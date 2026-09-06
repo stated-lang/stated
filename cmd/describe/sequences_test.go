@@ -13,7 +13,7 @@ func TestSequenceConceptCLI(t *testing.T) {
 	for _, name := range []string{"distinct", "copy", "nested"} {
 		for _, input := range []string{"absent", "present", "empty"} {
 			for _, trace := range []bool{false, true} {
-				args := []string{"-source", "../../checkpoint-6/" + name + ".txt", "-context", "../../checkpoint-6/context.json", "-vocabulary", "../../checkpoint-6/vocabulary.json", "-profile", "../../engineering/testdata/profile.json", "-execute", "-inputs", "../../checkpoint-6/" + input + ".json"}
+				args := []string{"-source", "../../docs/checkpoints/checkpoint-6/" + name + ".txt", "-context", "../../docs/checkpoints/checkpoint-6/context.json", "-vocabulary", "../../docs/checkpoints/checkpoint-6/vocabulary.json", "-profile", "../../engineering/testdata/profile.json", "-execute", "-inputs", "../../docs/checkpoints/checkpoint-6/" + input + ".json"}
 				if trace {
 					args = append(args, "-trace")
 				}
@@ -78,14 +78,14 @@ func TestSequenceConceptCLI(t *testing.T) {
 				}
 			}
 		}
-		base := []string{"-source", "../../checkpoint-6/" + name + ".txt", "-context", "../../checkpoint-6/context.json", "-vocabulary", "../../checkpoint-6/vocabulary.json", "-profile", "../../engineering/testdata/profile.json"}
+		base := []string{"-source", "../../docs/checkpoints/checkpoint-6/" + name + ".txt", "-context", "../../docs/checkpoints/checkpoint-6/context.json", "-vocabulary", "../../docs/checkpoints/checkpoint-6/vocabulary.json", "-profile", "../../engineering/testdata/profile.json"}
 		var out, errout bytes.Buffer
 		if run(base, &out, &errout) != 0 || !bytes.Contains(out.Bytes(), []byte(`"kind": "bind_result"`)) {
 			t.Fatal("inspection", &out, &errout)
 		}
 		out.Reset()
 		errout.Reset()
-		if run(append(base, "-execute", "-inputs", "../../checkpoint-6/absent.json", "-steps", "5", "-trace"), &out, &errout) != 1 || out.Len() != 0 || !bytes.Contains(errout.Bytes(), []byte(`"category":"execution_budget"`)) {
+		if run(append(base, "-execute", "-inputs", "../../docs/checkpoints/checkpoint-6/absent.json", "-steps", "5", "-trace"), &out, &errout) != 1 || out.Len() != 0 || !bytes.Contains(errout.Bytes(), []byte(`"category":"execution_budget"`)) {
 			t.Fatal("budget CLI", &out, &errout)
 		}
 	}

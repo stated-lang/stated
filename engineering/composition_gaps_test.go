@@ -17,7 +17,7 @@ func gapConfig(t *testing.T, contextName string) (Context, Vocabulary, Profile) 
 		name string
 		dst  any
 	}{{contextName + ".json", &c}, {"vocabulary.json", &v}} {
-		data, err := os.ReadFile("../checkpoint-12/" + item.name)
+		data, err := os.ReadFile("../docs/checkpoints/checkpoint-12/" + item.name)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -25,7 +25,7 @@ func gapConfig(t *testing.T, contextName string) (Context, Vocabulary, Profile) 
 			t.Fatal(err)
 		}
 	}
-	if err := LoadDefinitionSources(&v, "../checkpoint-12"); err != nil {
+	if err := LoadDefinitionSources(&v, "../docs/checkpoints/checkpoint-12"); err != nil {
 		t.Fatal(err)
 	}
 	return c, v, p
@@ -33,7 +33,7 @@ func gapConfig(t *testing.T, contextName string) (Context, Vocabulary, Profile) 
 
 func gapSource(t *testing.T, name string) string {
 	t.Helper()
-	data, err := os.ReadFile("../checkpoint-12/" + name + ".txt")
+	data, err := os.ReadFile("../docs/checkpoints/checkpoint-12/" + name + ".txt")
 	if err != nil {
 		t.Fatal(err)
 	}

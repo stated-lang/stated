@@ -20,9 +20,9 @@ func TestAccumulatorCLI(t *testing.T) {
 		{"sum", "context", "boundary", 9223372036854775807, ""},
 		{"sum", "context", "overflow", 0, "execution_overflow"},
 	} {
-		base := []string{"-source", "../../checkpoint-9/" + tc.source + ".txt", "-context", "../../checkpoint-9/" + tc.context + ".json", "-vocabulary", "../../checkpoint-9/vocabulary.json", "-profile", "../../engineering/testdata/profile.json"}
+		base := []string{"-source", "../../docs/checkpoints/checkpoint-9/" + tc.source + ".txt", "-context", "../../docs/checkpoints/checkpoint-9/" + tc.context + ".json", "-vocabulary", "../../docs/checkpoints/checkpoint-9/vocabulary.json", "-profile", "../../engineering/testdata/profile.json"}
 		for _, trace := range []bool{false, true} {
-			args := append(append([]string{}, base...), "-execute", "-inputs", "../../checkpoint-9/"+tc.input+".json")
+			args := append(append([]string{}, base...), "-execute", "-inputs", "../../docs/checkpoints/checkpoint-9/"+tc.input+".json")
 			if trace {
 				args = append(args, "-trace")
 			}
@@ -53,7 +53,7 @@ func TestAccumulatorCLI(t *testing.T) {
 		}
 	}
 	var out, errout bytes.Buffer
-	args := []string{"-source", "../../checkpoint-9/count.txt", "-context", "../../checkpoint-9/context.json", "-vocabulary", "../../checkpoint-9/vocabulary.json", "-profile", "../../engineering/testdata/profile.json", "-execute", "-inputs", "../../checkpoint-9/inputs.json", "-steps", "5"}
+	args := []string{"-source", "../../docs/checkpoints/checkpoint-9/count.txt", "-context", "../../docs/checkpoints/checkpoint-9/context.json", "-vocabulary", "../../docs/checkpoints/checkpoint-9/vocabulary.json", "-profile", "../../engineering/testdata/profile.json", "-execute", "-inputs", "../../docs/checkpoints/checkpoint-9/inputs.json", "-steps", "5"}
 	if run(args, &out, &errout) != 1 || out.Len() != 0 || !bytes.Contains(errout.Bytes(), []byte("execution_budget")) {
 		t.Fatal(&out, &errout)
 	}

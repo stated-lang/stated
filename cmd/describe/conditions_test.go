@@ -11,10 +11,10 @@ import (
 
 func TestConditionCLI(t *testing.T) {
 	for _, name := range []string{"comparison-first", "membership-first"} {
-		base := []string{"-source", "../../checkpoint-8/" + name + ".txt", "-context", "../../checkpoint-7/collection.context.json", "-vocabulary", "../../checkpoint-7/vocabulary.json", "-profile", "../../engineering/testdata/profile.json"}
+		base := []string{"-source", "../../docs/checkpoints/checkpoint-8/" + name + ".txt", "-context", "../../docs/checkpoints/checkpoint-7/collection.context.json", "-vocabulary", "../../docs/checkpoints/checkpoint-7/vocabulary.json", "-profile", "../../engineering/testdata/profile.json"}
 		var steps uint64
 		for _, trace := range []bool{false, true} {
-			args := append(append([]string{}, base...), "-execute", "-inputs", "../../checkpoint-7/collection.inputs.json")
+			args := append(append([]string{}, base...), "-execute", "-inputs", "../../docs/checkpoints/checkpoint-7/collection.inputs.json")
 			if trace {
 				args = append(args, "-trace")
 			}

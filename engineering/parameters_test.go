@@ -19,7 +19,7 @@ func parameterConfig(t *testing.T) (Context, Vocabulary, Profile) {
 		name string
 		dst  any
 	}{{"context.json", &c}, {"vocabulary.json", &v}} {
-		b, err := os.ReadFile("../checkpoint-7/" + x.name)
+		b, err := os.ReadFile("../docs/checkpoints/checkpoint-7/" + x.name)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -27,14 +27,14 @@ func parameterConfig(t *testing.T) (Context, Vocabulary, Profile) {
 			t.Fatal(err)
 		}
 	}
-	if err := LoadDefinitionSources(&v, "../checkpoint-7"); err != nil {
+	if err := LoadDefinitionSources(&v, "../docs/checkpoints/checkpoint-7"); err != nil {
 		t.Fatal(err)
 	}
 	return c, v, p
 }
 func parameterSource(t *testing.T, name string) string {
 	t.Helper()
-	b, e := os.ReadFile("../checkpoint-7/" + name + ".txt")
+	b, e := os.ReadFile("../docs/checkpoints/checkpoint-7/" + name + ".txt")
 	if e != nil {
 		t.Fatal(e)
 	}

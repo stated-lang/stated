@@ -16,7 +16,7 @@ const absentCondition = "is absent from the collected sequence, using linear sea
 
 func conditionSource(t *testing.T, name string) string {
 	t.Helper()
-	b, e := os.ReadFile("../checkpoint-8/" + name + ".txt")
+	b, e := os.ReadFile("../docs/checkpoints/checkpoint-8/" + name + ".txt")
 	if e != nil {
 		t.Fatal(e)
 	}

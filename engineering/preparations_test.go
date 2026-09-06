@@ -21,7 +21,7 @@ func preparationConfig(t *testing.T, conditional bool) (Context, Vocabulary, Pro
 		name string
 		dst  any
 	}{{contextName, &c}, {"vocabulary.json", &v}} {
-		b, err := os.ReadFile("../checkpoint-11/" + x.name)
+		b, err := os.ReadFile("../docs/checkpoints/checkpoint-11/" + x.name)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -29,7 +29,7 @@ func preparationConfig(t *testing.T, conditional bool) (Context, Vocabulary, Pro
 			t.Fatal(err)
 		}
 	}
-	if err := LoadDefinitionSources(&v, "../checkpoint-11"); err != nil {
+	if err := LoadDefinitionSources(&v, "../docs/checkpoints/checkpoint-11"); err != nil {
 		t.Fatal(err)
 	}
 	return c, v, p
@@ -37,7 +37,7 @@ func preparationConfig(t *testing.T, conditional bool) (Context, Vocabulary, Pro
 
 func preparationSource(t *testing.T, name string) string {
 	t.Helper()
-	b, err := os.ReadFile("../checkpoint-11/" + name + ".txt")
+	b, err := os.ReadFile("../docs/checkpoints/checkpoint-11/" + name + ".txt")
 	if err != nil {
 		t.Fatal(err)
 	}

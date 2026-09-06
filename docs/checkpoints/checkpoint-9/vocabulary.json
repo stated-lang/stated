@@ -831,7 +831,7 @@
         }
       ],
       "result": "boolean",
-      "body_file": "../engineering/definitions/linear-membership.txt"
+      "body_file": "../../../engineering/definitions/linear-membership.txt"
     },
     {
       "id": "stable-integer-collection",

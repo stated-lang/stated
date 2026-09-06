@@ -19,7 +19,7 @@ func integerConfig(t *testing.T) (Context, Vocabulary, Profile) {
 		name string
 		dst  any
 	}{{"context.json", &c}, {"vocabulary.json", &v}} {
-		b, e := os.ReadFile("../checkpoint-10/" + x.name)
+		b, e := os.ReadFile("../docs/checkpoints/checkpoint-10/" + x.name)
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -27,14 +27,14 @@ func integerConfig(t *testing.T) (Context, Vocabulary, Profile) {
 			t.Fatal(e)
 		}
 	}
-	if e := LoadDefinitionSources(&v, "../checkpoint-10"); e != nil {
+	if e := LoadDefinitionSources(&v, "../docs/checkpoints/checkpoint-10"); e != nil {
 		t.Fatal(e)
 	}
 	return c, v, p
 }
 func integerSource(t *testing.T, name string) string {
 	t.Helper()
-	b, e := os.ReadFile("../checkpoint-10/" + name + ".txt")
+	b, e := os.ReadFile("../docs/checkpoints/checkpoint-10/" + name + ".txt")
 	if e != nil {
 		t.Fatal(e)
 	}

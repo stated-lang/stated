@@ -16,21 +16,21 @@ func accumulationConfig(t *testing.T) (Vocabulary, Profile) {
 	t.Helper()
 	_, _, p := config(t, "single")
 	var v Vocabulary
-	b, err := os.ReadFile("../checkpoint-9/vocabulary.json")
+	b, err := os.ReadFile("../docs/checkpoints/checkpoint-9/vocabulary.json")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err = Decode(b, &v); err != nil {
 		t.Fatal(err)
 	}
-	if err = LoadDefinitionSources(&v, "../checkpoint-9"); err != nil {
+	if err = LoadDefinitionSources(&v, "../docs/checkpoints/checkpoint-9"); err != nil {
 		t.Fatal(err)
 	}
 	return v, p
 }
 func accumulationSource(t *testing.T, name string) string {
 	t.Helper()
-	b, e := os.ReadFile("../checkpoint-9/" + name + ".txt")
+	b, e := os.ReadFile("../docs/checkpoints/checkpoint-9/" + name + ".txt")
 	if e != nil {
 		t.Fatal(e)
 	}

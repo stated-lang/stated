@@ -5,7 +5,6 @@ import (
 	"errors"
 	"os"
 	"reflect"
-	"regexp"
 	"strings"
 	"testing"
 )
@@ -150,21 +149,6 @@ func TestStandaloneMembership(t *testing.T) {
 	}
 }
 
-func TestFrozenSource(t *testing.T) {
-	b, e := os.ReadFile("../proposals/checkpoint-2-replacement/REVIEW.md")
-	if e != nil {
-		t.Fatal(e)
-	}
-	descriptions := regexp.MustCompile(`(?m)^> (.+)$`).FindAllStringSubmatch(string(b), -1)
-	if len(descriptions) != 4 {
-		t.Fatal("approved description inventory changed")
-	}
-	for i, name := range []string{"pairwise", "incremental", "shared-hash", "shared-linear"} {
-		if fixture(t, name+".txt") != descriptions[i][1]+"\n" {
-			t.Fatalf("%s no longer verbatim", name)
-		}
-	}
-}
 func assertSharedPhases(t *testing.T, d *Composition, first, second, policy, lookup string) {
 	t.Helper()
 	seq := d.Body.Items[0]

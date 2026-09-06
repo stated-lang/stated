@@ -1,5 +1,5 @@
 {
-  "id": "engineering-scalar-sequence-concepts-v1",
+  "id": "engineering-integer-expressions-v1",
   "terms": [
     {
       "id": "duplicates",
@@ -741,6 +741,138 @@
           }
         ]
       }
+    },
+    {
+      "id": "count-contribution",
+      "canonical": "count",
+      "forms": [
+        "count"
+      ],
+      "category": "aggregation",
+      "operation": "accumulate_scalar",
+      "participants": [
+        {
+          "name": "source",
+          "type": "sequence<int64>"
+        },
+        {
+          "name": "result",
+          "type": "int64"
+        }
+      ],
+      "definition": "Initialize a private int64 accumulator to zero before exhaustive encounter-order traversal. Include occurrences as directed, preserving duplicates. Update synchronously using checked signed addition; overflow is an error immediately. Return the final integer by value, including zero on empty input. Preserve inputs. Contribution selection is bounded foundational metadata, not an authored expression.",
+      "accumulation": {
+        "initial": "zero",
+        "contribution": "one",
+        "update": "checked_int64_add"
+      }
+    },
+    {
+      "id": "sum-contribution",
+      "canonical": "sum",
+      "forms": [
+        "sum"
+      ],
+      "category": "aggregation",
+      "operation": "accumulate_scalar",
+      "participants": [
+        {
+          "name": "source",
+          "type": "sequence<int64>"
+        },
+        {
+          "name": "result",
+          "type": "int64"
+        }
+      ],
+      "definition": "Initialize a private int64 accumulator to zero before exhaustive encounter-order traversal. Include occurrences as directed, preserving duplicates. Update synchronously using checked signed addition; overflow is an error immediately. Return the final integer by value, including zero on empty input. Preserve inputs. Contribution selection is bounded foundational metadata, not an authored expression.",
+      "accumulation": {
+        "initial": "zero",
+        "contribution": "current_value",
+        "update": "checked_int64_add"
+      }
+    },
+    {
+      "id": "inclusion",
+      "canonical": "include",
+      "forms": [
+        "include"
+      ],
+      "category": "inclusion",
+      "operation": "include",
+      "participants": [
+        {
+          "name": "value",
+          "type": "int64"
+        }
+      ],
+      "definition": "Every occurrence permits its contribution unconditionally. Each value only when uses the shared ordered condition relationship; a rejected occurrence makes no update. Finish the single permitted update before the next occurrence."
+    },
+    {
+      "id": "sequence-number",
+      "canonical": "the number of values in",
+      "forms": [
+        "the number of values in"
+      ],
+	  "result_forms": [
+		"that number"
+	  ],
+      "category": "integer_concept",
+      "operation": "produce",
+      "participants": [
+        {
+          "name": "source",
+          "type": "sequence<int64>"
+        },
+        {
+          "name": "result",
+          "type": "int64"
+        }
+      ],
+      "definition": "The following recursive sequence expression supplies the read-only source. The enclosing source relationship selects evaluation at comparison use or one eager execution for each explicit preparation with returned-result reuse. No caching or implicit sharing; source-body contract conformance is trusted.",
+      "realization": {
+        "kind": "composed",
+        "definition": "integer-count",
+        "bindings": [
+          {
+            "formal": "items",
+            "actual": "source"
+          }
+        ]
+      }
+    },
+    {
+      "id": "sequence-total",
+      "canonical": "the sum of values in",
+      "forms": [
+        "the sum of values in"
+      ],
+	  "result_forms": [
+		"that sum"
+	  ],
+      "category": "integer_concept",
+      "operation": "produce",
+      "participants": [
+        {
+          "name": "source",
+          "type": "sequence<int64>"
+        },
+        {
+          "name": "result",
+          "type": "int64"
+        }
+      ],
+      "definition": "The following recursive sequence expression supplies the read-only source. The enclosing source relationship selects evaluation at comparison use or one eager execution for each explicit preparation with returned-result reuse. No caching or implicit sharing; source-body contract conformance is trusted.",
+      "realization": {
+        "kind": "composed",
+        "definition": "integer-sum",
+        "bindings": [
+          {
+            "formal": "items",
+            "actual": "source"
+          }
+        ]
+      }
     }
   ],
   "definitions": [
@@ -765,7 +897,7 @@
         }
       ],
       "result": "boolean",
-      "body_file": "../engineering/definitions/linear-membership.txt"
+      "body_file": "../../../engineering/definitions/linear-membership.txt"
     },
     {
       "id": "stable-integer-collection",
@@ -818,7 +950,7 @@
         }
       ],
       "result": "sequence<int64>",
-      "body_file": "collection.txt"
+      "body_file": "../checkpoint-7/collection.txt"
     },
     {
       "id": "forwarding-collection",
@@ -841,7 +973,121 @@
         }
       ],
       "result": "sequence<int64>",
-      "body_file": "wrapper.txt"
+      "body_file": "../checkpoint-7/wrapper.txt"
+    },
+    {
+      "id": "integer-count",
+      "participants": [
+        {
+          "id": "items",
+          "forms": [
+            "the input"
+          ],
+          "type": "sequence<int64>",
+          "access": "read_only"
+        }
+      ],
+      "result": "int64",
+      "body_file": "../checkpoint-9/count.txt"
+    },
+    {
+      "id": "integer-conditional-count",
+      "participants": [
+        {
+          "id": "items",
+          "forms": [
+            "the input"
+          ],
+          "type": "sequence<int64>",
+          "access": "read_only"
+        },
+        {
+          "id": "limit",
+          "forms": [
+            "the threshold"
+          ],
+          "type": "int64",
+          "access": "value"
+        }
+      ],
+      "result": "int64",
+      "body_file": "../checkpoint-9/conditional-count.txt"
+    },
+    {
+      "id": "integer-sum",
+      "participants": [
+        {
+          "id": "items",
+          "forms": [
+            "the input"
+          ],
+          "type": "sequence<int64>",
+          "access": "read_only"
+        }
+      ],
+      "result": "int64",
+      "body_file": "../checkpoint-9/sum.txt"
+    },
+    {
+      "id": "integer-conditional-sum",
+      "participants": [
+        {
+          "id": "items",
+          "forms": [
+            "the input"
+          ],
+          "type": "sequence<int64>",
+          "access": "read_only"
+        },
+        {
+          "id": "limit",
+          "forms": [
+            "the threshold"
+          ],
+          "type": "int64",
+          "access": "value"
+        }
+      ],
+      "result": "int64",
+      "body_file": "../checkpoint-9/conditional-sum.txt"
+    },
+    {
+      "id": "prepared-filter",
+      "participants": [
+        {
+          "id": "items",
+          "forms": ["the candidate input"],
+          "type": "sequence<int64>",
+          "access": "read_only"
+        },
+        {
+          "id": "reference",
+          "forms": ["the candidate reference"],
+          "type": "sequence<int64>",
+          "access": "read_only"
+        }
+      ],
+      "result": "sequence<int64>",
+      "body_file": "prepared-filter.txt"
+    },
+    {
+      "id": "dependent-prepared-filter",
+      "participants": [
+        {
+          "id": "items",
+          "forms": ["the nested input"],
+          "type": "sequence<int64>",
+          "access": "read_only"
+        },
+        {
+          "id": "reference",
+          "forms": ["the nested reference"],
+          "type": "sequence<int64>",
+          "access": "read_only"
+        }
+      ],
+      "result": "sequence<int64>",
+      "body_file": "dependent-prepared-filter.txt"
     }
   ]
 }

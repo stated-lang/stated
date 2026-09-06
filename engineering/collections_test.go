@@ -15,7 +15,7 @@ import (
 
 func collectionSource(t *testing.T, name string) string {
 	t.Helper()
-	b, e := os.ReadFile("../checkpoint-5/" + name + ".txt")
+	b, e := os.ReadFile("../docs/checkpoints/checkpoint-5/" + name + ".txt")
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -30,7 +30,7 @@ func collectionConfig(t *testing.T) (Context, Vocabulary, Profile) {
 		path string
 		dst  any
 	}{{"context.json", &c}, {"vocabulary.json", &v}} {
-		b, e := os.ReadFile("../checkpoint-5/" + x.path)
+		b, e := os.ReadFile("../docs/checkpoints/checkpoint-5/" + x.path)
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -38,7 +38,7 @@ func collectionConfig(t *testing.T) (Context, Vocabulary, Profile) {
 			t.Fatal(e)
 		}
 	}
-	if e := LoadDefinitionSources(&v, "../checkpoint-5"); e != nil {
+	if e := LoadDefinitionSources(&v, "../docs/checkpoints/checkpoint-5"); e != nil {
 		t.Fatal(e)
 	}
 	return c, v, p

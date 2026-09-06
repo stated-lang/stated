@@ -20,7 +20,7 @@ func TestCollectionCLI(t *testing.T) {
 					input = "empty"
 					want = []int64{}
 				}
-				args := []string{"-source", "../../checkpoint-5/" + name + ".txt", "-context", "../../checkpoint-5/context.json", "-vocabulary", "../../checkpoint-5/vocabulary.json", "-profile", "../../engineering/testdata/profile.json", "-execute", "-inputs", "../../checkpoint-5/" + input + ".json"}
+				args := []string{"-source", "../../docs/checkpoints/checkpoint-5/" + name + ".txt", "-context", "../../docs/checkpoints/checkpoint-5/context.json", "-vocabulary", "../../docs/checkpoints/checkpoint-5/vocabulary.json", "-profile", "../../engineering/testdata/profile.json", "-execute", "-inputs", "../../docs/checkpoints/checkpoint-5/" + input + ".json"}
 				if trace {
 					args = append(args, "-trace")
 				}
@@ -42,14 +42,14 @@ func TestCollectionCLI(t *testing.T) {
 				}
 			}
 		}
-		base := []string{"-source", "../../checkpoint-5/" + name + ".txt", "-context", "../../checkpoint-5/context.json", "-vocabulary", "../../checkpoint-5/vocabulary.json", "-profile", "../../engineering/testdata/profile.json"}
+		base := []string{"-source", "../../docs/checkpoints/checkpoint-5/" + name + ".txt", "-context", "../../docs/checkpoints/checkpoint-5/context.json", "-vocabulary", "../../docs/checkpoints/checkpoint-5/vocabulary.json", "-profile", "../../engineering/testdata/profile.json"}
 		var out, errout bytes.Buffer
 		if run(base, &out, &errout) != 0 || !bytes.Contains(out.Bytes(), []byte(`"kind": "value_scope"`)) || bytes.Contains(out.Bytes(), []byte(`"result_type"`)) {
 			t.Fatal("inspection", &out, &errout)
 		}
 		out.Reset()
 		errout.Reset()
-		if run(append(base, "-execute", "-inputs", "../../checkpoint-5/inputs.json", "-steps", "5", "-trace"), &out, &errout) != 1 || out.Len() != 0 {
+		if run(append(base, "-execute", "-inputs", "../../docs/checkpoints/checkpoint-5/inputs.json", "-steps", "5", "-trace"), &out, &errout) != 1 || out.Len() != 0 {
 			t.Fatal("expected diagnostic only", &out, &errout)
 		}
 		var diagnostic struct{ Category string }

@@ -17,7 +17,7 @@ func sequenceConfig(t *testing.T) (Context, Vocabulary, Profile) {
 		name string
 		dst  any
 	}{{"context.json", &c}, {"vocabulary.json", &v}} {
-		b, err := os.ReadFile("../checkpoint-6/" + x.name)
+		b, err := os.ReadFile("../docs/checkpoints/checkpoint-6/" + x.name)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -25,14 +25,14 @@ func sequenceConfig(t *testing.T) (Context, Vocabulary, Profile) {
 			t.Fatal(err)
 		}
 	}
-	if err := LoadDefinitionSources(&v, "../checkpoint-6"); err != nil {
+	if err := LoadDefinitionSources(&v, "../docs/checkpoints/checkpoint-6"); err != nil {
 		t.Fatal(err)
 	}
 	return c, v, p
 }
 func sequenceSource(t *testing.T, name string) string {
 	t.Helper()
-	b, err := os.ReadFile("../checkpoint-6/" + name + ".txt")
+	b, err := os.ReadFile("../docs/checkpoints/checkpoint-6/" + name + ".txt")
 	if err != nil {
 		t.Fatal(err)
 	}
