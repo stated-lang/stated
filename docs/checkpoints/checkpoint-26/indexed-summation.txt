@@ -1,0 +1,1 @@
+Return the pair consisting of the sum of the first component of the input pair and one using checked addition and the sum of the second component of the input pair and the value at position the first component of the input pair in the input sequence using checked addition.

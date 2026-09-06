@@ -238,7 +238,7 @@ func validate(v Vocabulary, p Profile, c Context) error {
 			if _, state, update := accumulationUpdateParticipants(t); update && state == "pair<int64,int64>" {
 				ok, matchesFrame = true, true
 			}
-			if _, _, transition := sequenceStateTransitionParticipants(t); transition {
+			if _, _, _, transition := sequenceStateTransitionParticipants(t); transition {
 				ok, matchesFrame = true, true
 			}
 		}

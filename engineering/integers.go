@@ -64,25 +64,26 @@ func stateTransitionParticipant(t Term) (string, string, bool) {
 	return "", "", false
 }
 
-// sequenceStateTransitionParticipants recognizes the one bounded explicit-data
-// repetition frame: int64 state plus a read-only sequence<int64> produces the
-// next int64 state. Role names and participant order come entirely from
-// metadata; callers bind the returned roles rather than guessing by spelling.
-func sequenceStateTransitionParticipants(t Term) (string, string, bool) {
+// sequenceStateTransitionParticipants recognizes the two bounded explicit-data
+// repetition frames: supported state plus a read-only sequence<int64> produces
+// the same state type. The semantic role names are fixed; participant order,
+// definition identity, formal names, and realization binding order are not.
+func sequenceStateTransitionParticipants(t Term) (string, string, string, bool) {
 	if t.Category != "integer_concept" || t.Operation != "produce" || len(t.Participants) != 3 {
-		return "", "", false
+		return "", "", "", false
 	}
 	roles := map[string]string{}
 	for _, p := range t.Participants {
 		if _, duplicate := roles[p.Name]; duplicate {
-			return "", "", false
+			return "", "", "", false
 		}
 		roles[p.Name] = p.Type
 	}
-	if roles["state"] != "int64" || roles["source"] != "sequence<int64>" || roles["result"] != "int64" {
-		return "", "", false
+	state := roles["state"]
+	if (state != "int64" && state != "pair<int64,int64>") || roles["source"] != "sequence<int64>" || roles["result"] != state {
+		return "", "", "", false
 	}
-	return "state", "source", true
+	return "state", "source", state, true
 }
 
 // binaryIntegerParticipants recognizes exactly the bounded accumulation frame.

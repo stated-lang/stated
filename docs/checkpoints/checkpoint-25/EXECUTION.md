@@ -49,6 +49,11 @@ unprepared computed sources, missing/duplicate/unknown/incompatible realization
 bindings, incompatible frames/results, sequence arguments on unary transitions,
 trailing material, escaped references, and ambient caller capture.
 
+The transition frame's semantic role names `state`, `source`, and `result` are
+fixed. Participant declaration order is not significant, and definition
+identities, ordinary formal names, and realization binding order are separately
+configurable; bindings provide the explicit mapping.
+
 ```sh
 go run ./cmd/describe \
   -source docs/checkpoints/checkpoint-25/final.txt \

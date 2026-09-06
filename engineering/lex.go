@@ -357,7 +357,7 @@ func (p *parser) stateTransitionTerm(required bool) *termUse {
 	var matches []match
 	for _, t := range p.v.Terms {
 		_, _, unary := stateTransitionParticipant(t)
-		_, _, withSequence := sequenceStateTransitionParticipants(t)
+		_, _, _, withSequence := sequenceStateTransitionParticipants(t)
 		if !unary && !withSequence {
 			continue
 		}
@@ -520,7 +520,7 @@ func (p *parser) document() (*rawDocument, error) {
 		p.need("using")
 		if u := p.stateTransitionTerm(true); u != nil {
 			d.repetition.transition = *u
-			if _, _, takesSequence := sequenceStateTransitionParticipants(u.term); takesSequence {
+			if _, _, _, takesSequence := sequenceStateTransitionParticipants(u.term); takesSequence {
 				p.need("in")
 				source := p.sequenceRef(false)
 				d.repetition.sequence = &source

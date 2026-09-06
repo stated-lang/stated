@@ -28,8 +28,8 @@ func checkpoint25Config(t *testing.T) (Context, Vocabulary, Profile) {
 	v.Terms = append(v.Terms, Term{
 		ID: "indexed-advancement-term", Canonical: "indexed advancement", Forms: []string{"indexed advancement"},
 		Category: "integer_concept", Operation: "produce", Definition: "Apply an indexed state advancement.",
-		// Deliberately not declaration/type order: realization bindings are the
-		// only mapping from semantic roles to ordinary definition formals.
+		// state/source/result are fixed semantic roles. Their declaration order,
+		// definition identity, formal names, and binding order are independent.
 		Participants: []Participant{{Name: "source", Type: "sequence<int64>"}, {Name: "result", Type: "int64"}, {Name: "state", Type: "int64"}},
 		Realization: &Realization{Kind: "composed", Definition: "indexed-advancement-body", Bindings: []Binding{
 			{Formal: "position-formal", Actual: "state"}, {Formal: "sequence-formal", Actual: "source"},
@@ -136,6 +136,17 @@ func TestCheckpoint25PreparedSourceProvenanceAndZeroUpdates(t *testing.T) {
 			t.Fatalf("sequence binding changed across updates: %#v", reads)
 		}
 	}
+	var preparedResult *TraceEvent
+	for i := range x.Trace {
+		event := &x.Trace[i]
+		if event.Kind == "result_bind" && event.ResultType == "sequence<int64>" {
+			preparedResult = event
+			break
+		}
+	}
+	if preparedResult == nil || preparedResult.Length == nil || *preparedResult.Length != 3 || preparedResult.Source != reads[0].Source || preparedResult.SourceActivation != reads[0].SourceActivation {
+		t.Fatalf("prepared result/read identity = bind %#v reads %#v", preparedResult, reads)
+	}
 	zero := execute25(t, compile25(t, preparedPrefix25, nil), []int64{}, 3, 3)
 	if zero.Collection == nil || len(*zero.Collection) != 0 || len(definitionEvents(zero, "integer-sequence-copy")) != 2 || len(indexedEvents(zero)) != 0 || len(definitionEvents(zero, "indexed-advancement-body")) != 0 {
 		t.Fatalf("prepared zero update = %#v", zero)
@@ -197,12 +208,54 @@ func TestCheckpoint25SourceDerivedBehaviorPreparedDistinctAndPreflight(t *testin
 	}
 	distinctFailure := compile25(t, distinct, nil)
 	df, err := Execute(distinctFailure, inputs23(nil, []int64{2, 3, 1, 2}, 3, 4, 0), ExecutionOptions{StepBudget: DefaultStepBudget, Trace: true})
-	if !errors.As(err, &diagnostic) || diagnostic.Category != "execution_bounds" || df.Collection != nil || len(indexedEvents(df)) != 0 {
+	originalProducerLength := 0
+	var originalProducerValues []int64
+	insideOriginalProducer := false
+	for _, event := range df.Trace {
+		if event.Kind == "definition_enter" && event.Definition == "stable-integer-collection" {
+			insideOriginalProducer = true
+		}
+		if insideOriginalProducer && event.Kind == "insert" && event.Value != nil {
+			originalProducerValues = append(originalProducerValues, *event.Value)
+		}
+		if event.Kind == "definition_return" && event.Definition == "stable-integer-collection" && event.Length != nil {
+			originalProducerLength = *event.Length
+			insideOriginalProducer = false
+		}
+	}
+	if !errors.As(err, &diagnostic) || diagnostic.Category != "execution_bounds" || df.Collection != nil || originalProducerLength != 3 || !reflect.DeepEqual(originalProducerValues, []int64{2, 3, 1}) || len(indexedEvents(df)) != 0 {
 		t.Fatalf("distinct body bounds = %v/%#v", err, df)
 	}
-	copyCycle, err := Execute(compile25(t, preparedPrefix25, nil), inputs23(nil, []int64{2, 3, 1, 2}, 3, 4, 0), ExecutionOptions{StepBudget: 100, Trace: true})
-	if !errors.As(err, &diagnostic) || diagnostic.Category != "execution_budget" || copyCycle.Collection != nil || len(indexedEvents(copyCycle)) == 0 {
-		t.Fatalf("copy body cycle = %v/%#v", err, copyCycle)
+	replacedBody := compile25(t, distinct, func(_ *Context, v *Vocabulary) {
+		var distinctBody, copyBody string
+		for _, definition := range v.Definitions {
+			switch definition.ID {
+			case "stable-integer-collection":
+				distinctBody = definition.BodyFile
+			case "integer-sequence-copy":
+				copyBody = definition.BodyFile
+			}
+		}
+		v.Sources[distinctBody] = v.Sources[copyBody]
+	})
+	copyCycle, err := Execute(replacedBody, inputs23(nil, []int64{2, 3, 1, 2}, 3, 4, 0), ExecutionOptions{StepBudget: 100, Trace: true})
+	var producerLength int
+	var replacementProducerValues []int64
+	insideReplacementProducer := false
+	for _, event := range copyCycle.Trace {
+		if event.Kind == "definition_enter" && event.Definition == "stable-integer-collection" {
+			insideReplacementProducer = true
+		}
+		if insideReplacementProducer && event.Kind == "insert" && event.Value != nil {
+			replacementProducerValues = append(replacementProducerValues, *event.Value)
+		}
+		if event.Kind == "definition_return" && event.Definition == "stable-integer-collection" && event.Length != nil {
+			producerLength = *event.Length
+			insideReplacementProducer = false
+		}
+	}
+	if !errors.As(err, &diagnostic) || diagnostic.Category != "execution_budget" || copyCycle.Collection != nil || producerLength != 4 || !reflect.DeepEqual(replacementProducerValues, []int64{2, 3, 1, 2}) || len(indexedEvents(copyCycle)) == 0 || indexedEvents(copyCycle)[0].Position == nil || *indexedEvents(copyCycle)[0].Position != 3 || *indexedEvents(copyCycle)[0].Value != 2 {
+		t.Fatalf("same distinct identity with replacement copy body = %v/%#v producer length %d", err, copyCycle, producerLength)
 	}
 	broken := *compile25(t, indexedFinal25, nil)
 	broken.Body = cloneNodeForTest(t, broken.Body)
@@ -240,7 +293,7 @@ func TestCheckpoint25NestedOrdinaryDefinitionIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	x, err := Execute(d, inputs23([]int64{2, 3, 1}, []int64{1, 2}, 0, 0, 0), ExecutionOptions{StepBudget: DefaultStepBudget, Trace: true})
-	if err != nil || x.Result == nil {
+	if err != nil || x.Result == nil || !*x.Result {
 		t.Fatalf("nested execution = %v/%#v", err, x)
 	}
 	var wrapperEnters, transitionEnters []TraceEvent

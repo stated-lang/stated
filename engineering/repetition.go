@@ -11,8 +11,8 @@ func (r *resolver) resolveRepetition(d *rawDocument) error {
 	}
 	role, stateType, unary := stateTransitionParticipant(a.transition.term)
 	sequenceRole := ""
-	if state, source, ok := sequenceStateTransitionParticipants(a.transition.term); ok {
-		role, stateType, sequenceRole = state, "int64", source
+	if state, source, typ, ok := sequenceStateTransitionParticipants(a.transition.term); ok {
+		role, stateType, sequenceRole = state, typ, source
 	}
 	if (!unary && sequenceRole == "") || a.transition.term.Realization == nil || initial.Type != stateType {
 		return &Diagnostic{Category: "type", Message: "iteration transition must consume and return the initial state type", At: a.transition.origin}

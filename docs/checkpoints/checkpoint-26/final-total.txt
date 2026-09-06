@@ -1,0 +1,1 @@
+First compute the number of values in the reference sequence. Then iterate from the initial pair using indexed summation in the reference sequence. Before each update, continue only when that number is greater than the first component of the accumulated value. Return the second component of the accumulated value.
