@@ -91,8 +91,8 @@ func newDefinitionLibrary(v Vocabulary, p Profile) (*definitionLibrary, error) {
 				if f.Access != "read_only" {
 					return nil, definitionError("definition_type", d.ID, "sequence formal requires read_only access")
 				}
-			} else if f.Type != "int64" || f.Access != "value" {
-				return nil, definitionError("definition_type", d.ID, "formal must be an int64 value or read-only integer sequence")
+			} else if f.Type != "int64" || (f.Access != "value" && f.Access != "read_only") {
+				return nil, definitionError("definition_type", d.ID, "formal must be a value/read-only int64 or read-only integer sequence")
 			}
 			c.Inputs = append(c.Inputs, Input{ID: f.ID, Forms: f.Forms, Type: f.Type})
 		}
@@ -127,6 +127,9 @@ func newDefinitionLibrary(v Vocabulary, p Profile) (*definitionLibrary, error) {
 				}
 				if d.Result != resultType || len(d.Participants) != len(actuals) {
 					return nil, definitionError("definition_type", d.ID, "concept signature must match its input frame and declared result")
+				}
+				if _, unary := unaryIntegerParticipant(term); unary && (len(d.Participants) != 1 || d.Participants[0].Type != "int64" || d.Participants[0].Access != "read_only") {
+					return nil, definitionError("definition_type", d.ID, "unary integer concept requires one read-only int64 formal and an int64 result")
 				}
 				if _, err := l.bind(x, actuals); err != nil {
 					return nil, err
@@ -196,7 +199,7 @@ func (l *definitionLibrary) compile(id string) (*Composition, error) {
 	for _, f := range d.Participants {
 		c.Inputs = append(c.Inputs, Input{ID: f.ID, Forms: f.Forms, Type: f.Type})
 	}
-	out, err := compileSource(body, c, l.v, l.profile, l)
+	out, err := compileSource(body, c, l.v, l.profile, l, true)
 	l.stack = l.stack[:len(l.stack)-1]
 	if err != nil {
 		l.state[id] = 0

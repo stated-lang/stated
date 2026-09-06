@@ -88,6 +88,7 @@ type rawActivity struct {
 	update      *Origin
 	updateValue rawRef
 	updateStore rawRef
+	transform   *rawScalar
 }
 type rawDocument struct {
 	preparations []rawPreparation
@@ -96,6 +97,7 @@ type rawDocument struct {
 	aggregation  *termUse
 	production   *termUse
 	retention    *termUse
+	scalarReturn *rawScalar
 	outcome      Term
 	origin       Origin
 	inputs       []rawRef
@@ -358,7 +360,16 @@ func (p *parser) document() (*rawDocument, error) {
 	}
 	d := &rawDocument{}
 	start := p.pos
-	if u := p.term("production", false); u != nil {
+	if p.eat("Return") {
+		d.scalarReturn = p.scalarExpression(false)
+		d.origin = p.span(start)
+		p.need(".")
+		if p.err == nil && p.tokens[p.pos].text != "<eof>" && !(p.boundary == "otherwise" && p.matches("Otherwise")) {
+			p.fail("syntax", "unrecognized trailing material", p.tokens[p.pos].text, p.at())
+		}
+		d.preparations, d.prepBase = local, base
+		return d, p.err
+	} else if u := p.term("production", false); u != nil {
 		d, e := p.production(u, start)
 		if d != nil {
 			d.preparations, d.prepBase = local, base
@@ -568,6 +579,11 @@ func (p *parser) production(u *termUse, start int) (*rawDocument, error) {
 	d.retention = p.term("retention", true)
 	a.condition = p.inclusion()
 	p.need(".")
+	if p.eat("Replace each retained value with") {
+		a.transform = p.scalarExpression(true)
+		p.need("before appending it")
+		p.need(".")
+	}
 	if p.err == nil && p.tokens[p.pos].text != "<eof>" && !(p.boundary == "otherwise" && p.matches("Otherwise")) {
 		p.fail("syntax", "unrecognized trailing material", p.tokens[p.pos].text, p.at())
 	}

@@ -166,6 +166,16 @@ func TestCheckpoint15ReferenceCardinalityPrecedesType(t *testing.T) {
 		if !errors.As(err, &diagnostic) || diagnostic.Category != category || len(diagnostic.Candidates) != candidates {
 			t.Fatalf("want %s/%d, got %#v (%v)", category, candidates, diagnostic, err)
 		}
+		for _, candidate := range diagnostic.Candidates {
+			if candidate.Declaration.Kind == "source" && candidate.Declaration.Span == nil {
+				t.Fatalf("candidate %q lacks its documented declaration span: %#v", candidate.ID, candidate)
+			}
+		}
+		if candidates == 2 {
+			if diagnostic.Candidates[0].ID == diagnostic.Candidates[1].ID || diagnostic.Candidates[0].Declaration.Span == nil || diagnostic.Candidates[1].Declaration.Span == nil {
+				t.Fatalf("collision needs distinct candidate identities and declaration spans: %#v", diagnostic.Candidates)
+			}
+		}
 	}
 	compileError("First compute the number of values in the reference sequence. Then determine whether the candidate belongs to the distinct values of the input sequence by searching those values in encounter order for a value equal to the candidate. Stop at the first matching value.", "reference", 2)
 	compileError("First compute the number of values in the reference sequence. Then collect those values in encounter order into a fresh sequence. Retain every occurrence.", "type", 1)
@@ -216,7 +226,7 @@ func TestCheckpoint15ConditionalMetadataIncludesBothAlternatives(t *testing.T) {
 
 func TestCheckpoint15OrdinaryDefinitionInstancesRemainDisjoint(t *testing.T) {
 	c, v, p := conditionalConfig(t)
-	const body = "First compute the number of values in the input. Then if that number is greater than the threshold, first compute the sum of values in the input. Then count the input values in encounter order. Include each value only when it is greater than that sum. Otherwise, first compute the sum of values in the input. Then count the input values in encounter order. Include each value only when it is greater than that sum."
+	const body = "First compute the number of values in the input. Then if that number is greater than the threshold, count the input values in encounter order. Include every occurrence. Otherwise, sum the input values in encounter order. Include every occurrence."
 	for i := range v.Definitions {
 		if v.Definitions[i].ID == "integer-conditional-count" {
 			v.Sources[v.Definitions[i].BodyFile] = body
@@ -274,8 +284,8 @@ func TestCheckpoint15OrdinaryDefinitionInstancesRemainDisjoint(t *testing.T) {
 			}
 			boundUses++
 		})
-		if boundUses < 2 {
-			t.Fatalf("missing outer/local result bindings: %d", boundUses)
+		if boundUses != 1 {
+			t.Fatalf("missing or duplicated outer result binding: %d", boundUses)
 		}
 	}
 	ids := func(root *Node) map[string]bool {
@@ -301,15 +311,27 @@ func TestCheckpoint15OrdinaryDefinitionInstancesRemainDisjoint(t *testing.T) {
 	}
 	actuals := conditionalInputs([]int64{1, 2}, []int64{-5, 2, 4}, 1, 10)
 	for _, tc := range []struct {
-		root *Node
-		want int64
-	}{{first, 0}, {second, 2}} {
+		root          *Node
+		want          int64
+		contributions []int64
+	}{{first, 2, []int64{1, 1}}, {second, 1, []int64{-5, 2, 4}}} {
 		x, err := Execute(&Composition{Body: tc.root, Inputs: c.Inputs}, actuals, ExecutionOptions{StepBudget: DefaultStepBudget, Trace: true})
 		if err != nil || x.Integer == nil || *x.Integer != tc.want {
 			t.Fatalf("instance result: %v %#v", err, x.Integer)
 		}
-		if got := selectedDefinitionOrder(x, "integer-count", "integer-sum"); !reflect.DeepEqual(got, []string{"integer-count", "integer-sum"}) {
+		if got := selectedDefinitionOrder(x, "integer-count", "integer-sum"); !reflect.DeepEqual(got, []string{"integer-count"}) {
 			t.Fatalf("instance producers %v", got)
+		}
+		var contributions []int64
+		for _, event := range x.Trace {
+			if event.Kind == "accumulator_update" && event.Contribution != nil {
+				contributions = append(contributions, *event.Contribution)
+			}
+		}
+		// The leading values belong to the shared outer count; the tail proves
+		// that opposite resolved branches execute count versus sum semantics.
+		if !reflect.DeepEqual(contributions[len(contributions)-len(tc.contributions):], tc.contributions) {
+			t.Fatalf("instance branch contributions %v", contributions)
 		}
 	}
 
@@ -325,7 +347,7 @@ func TestCheckpoint15OrdinaryDefinitionInstancesRemainDisjoint(t *testing.T) {
 		t.Fatal(err)
 	}
 	x, err := Execute(&Composition{Body: combined, Inputs: c.Inputs}, actuals, ExecutionOptions{StepBudget: DefaultStepBudget, Trace: true})
-	if err != nil || x.Collection == nil || !reflect.DeepEqual(*x.Collection, []int64{1, 2}) {
+	if err != nil || x.Collection == nil || !reflect.DeepEqual(*x.Collection, []int64{}) {
 		t.Fatalf("ordinary result consumer: %v %#v", err, x.Collection)
 	}
 	order := enteredDefinitions(x)

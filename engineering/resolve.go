@@ -35,12 +35,15 @@ func Compile(source string, context Context, vocabulary Vocabulary, profile Prof
 	if e = library.checkAll(); e != nil {
 		return nil, e
 	}
-	return compileSource(source, context, vocabulary, profile, library)
+	return compileSource(source, context, vocabulary, profile, library, false)
 }
-func compileSource(source string, context Context, vocabulary Vocabulary, profile Profile, library *definitionLibrary) (*Composition, error) {
+func compileSource(source string, context Context, vocabulary Vocabulary, profile Profile, library *definitionLibrary, definitionBody bool) (*Composition, error) {
 	raw, e := parse(source, vocabulary, context)
 	if e != nil {
 		return nil, e
+	}
+	if raw.scalarReturn != nil && !definitionBody {
+		return nil, &Diagnostic{Category: "syntax", Message: "scalar return is admitted only in an ordinary definition body", At: raw.origin}
 	}
 	r := &resolver{library: library, v: vocabulary, profile: profile, context: context, out: &Composition{Version: "engineering-composition-v1", Vocabulary: vocabulary.ID, Profile: profile.ID, Inputs: context.Inputs, Commitments: map[string]Commitment{}, Policies: []SelectedPolicy{}}}
 	for _, key := range []string{"input_preservation", "resources"} {
@@ -258,6 +261,9 @@ func (r *resolver) resolve(d *rawDocument) error {
 	if d.production != nil {
 		return r.resolveProduction(d)
 	}
+	if d.scalarReturn != nil {
+		return r.resolveScalarReturn(d)
+	}
 	r.out.Outcome = Outcome{Property: d.outcome.Operation, Origins: []Origin{d.origin, vo(d.outcome)}}
 	flat := []rawRef{}
 	for _, ref := range d.inputs {
@@ -462,8 +468,23 @@ func (r *resolver) resolveProduction(d *rawDocument) error {
 	s.Lifetime = Commitment{"private_until_scope_returns", vo(d.production.term)}
 	root.Rule = &Commitment{"copy_on_return", vo(d.production.term)}
 	tr, value := r.traverse(src, a.origin, a.order)
-	insert := r.update(s, value, d.retention.origin)
+	appendValue := value
+	insert := r.update(s, appendValue, d.retention.origin)
 	insert.Origins = append(insert.Origins, vo(d.retention.term))
+	if a.transform != nil {
+		producer, e := r.resolveScalarExpression(a.transform, &value)
+		if e != nil {
+			return e
+		}
+		binder := Binder{ID: r.id("transformedResult"), Type: "int64", Origin: a.transform.origin}
+		appendValue = Reference{ID: binder.ID, Type: "int64", Origin: a.transform.origin}
+		insert = r.update(s, appendValue, a.transform.origin)
+		insert.Origins = append(insert.Origins, vo(d.retention.term))
+		insert, e = r.consumeResult(producer, binder, insert, a.transform.origin)
+		if e != nil {
+			return e
+		}
+	}
 	tr.Items = []*Node{insert}
 	if a.condition != nil {
 		test, e := r.retentionCondition(a.condition, value, s)
@@ -481,6 +502,73 @@ func (r *resolver) resolveProduction(d *rawDocument) error {
 		return err
 	}
 	return r.enclosePreparations(d)
+}
+
+func (r *resolver) resolveScalarReturn(d *rawDocument) error {
+	producer, err := r.resolveScalarExpression(d.scalarReturn, nil)
+	if err != nil {
+		return err
+	}
+	root := &Node{Kind: "value_scope", Type: "int64", ID: r.id("scalar"), Rule: &Commitment{"copy_value", d.origin}, Origins: []Origin{d.origin}}
+	root.Items = []*Node{producer}
+	r.out.Body = root
+	r.out.Outcome = Outcome{Property: "return_scalar", Origins: []Origin{d.origin}}
+	return r.enclosePreparations(d)
+}
+
+// resolveScalarExpression returns a value-producing node. Nested concepts are
+// ordinary instantiated definitions; result binding is the only local naming.
+func (r *resolver) resolveScalarExpression(x *rawScalar, current *Reference) (*Node, error) {
+	if x == nil {
+		return nil, &Diagnostic{Category: "syntax", Message: "missing scalar expression", At: Origin{Kind: "source"}}
+	}
+	if x.ref != nil {
+		var ref Reference
+		var err error
+		if x.ref.text == "that value" {
+			if current == nil {
+				return nil, &Diagnostic{Category: "scope", Message: "that value is only visible in a collection transformation", At: x.origin}
+			}
+			ref = *current
+			ref.Origin = x.origin
+		} else {
+			ref, err = r.scalar(*x.ref)
+			if err != nil {
+				return nil, err
+			}
+		}
+		return &Node{Kind: "return_integer", Type: "int64", Source: &ref, Origins: []Origin{x.origin}}, nil
+	}
+	if x.left != nil || x.right != nil {
+		left, err := r.resolveScalarExpression(x.left, current)
+		if err != nil {
+			return nil, err
+		}
+		right, err := r.resolveScalarExpression(x.right, current)
+		if err != nil {
+			return nil, err
+		}
+		return &Node{Kind: "checked_add_value", Type: "int64", ID: r.id("checkedAdd"), Items: []*Node{left, right}, Rule: &Commitment{"checked_int64_add", x.origin}, Origins: []Origin{x.origin}}, nil
+	}
+	if x.concept != nil {
+		role, ok := unaryIntegerParticipant(x.concept.term)
+		if !ok || x.concept.term.Realization == nil {
+			return nil, &Diagnostic{Category: "type", Message: "scalar application requires an int64 to int64 concept", At: x.origin}
+		}
+		operand, err := r.resolveScalarExpression(x.operand, current)
+		if err != nil {
+			return nil, err
+		}
+		binder := Binder{ID: r.id("scalarOperand"), Type: "int64", Origin: x.operand.origin}
+		actual := Reference{ID: binder.ID, Type: "int64", Origin: x.operand.origin}
+		instance, err := r.instantiate(*x.concept.term.Realization, map[string]Reference{role: actual}, x.concept.origin)
+		if err != nil {
+			return nil, err
+		}
+		instance.Origins = append(instance.Origins, vo(x.concept.term))
+		return r.consumeResult(operand, binder, instance, x.origin)
+	}
+	return nil, &Diagnostic{Category: "syntax", Message: "invalid scalar expression", At: x.origin}
 }
 
 // consumeResult lowers the producer-consumer composition relationship. The

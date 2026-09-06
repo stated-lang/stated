@@ -223,6 +223,13 @@ func validate(v Vocabulary, p Profile, c Context) error {
 		if t.Category == "sequence_concept" || t.Category == "integer_concept" {
 			matchesFrame = sameFrame(f, t.Participants)
 		}
+		// Integer concepts have the historical sequence<int64> -> int64 shape
+		// and the one additional ordinary scalar shape int64 -> int64.
+		if t.Category == "integer_concept" && t.Operation == "produce" {
+			if _, unary := unaryIntegerParticipant(t); unary {
+				ok, matchesFrame = true, true
+			}
+		}
 		if !ok || !matchesFrame {
 			return metadataError(path, "unsupported category, operation, or participant frame")
 		}

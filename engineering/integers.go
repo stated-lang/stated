@@ -1,5 +1,85 @@
 package engineering
 
+// rawScalar is the deliberately bounded scalar-result grammar used only by
+// scalar definition returns and collection transformations.
+type rawScalar struct {
+	origin  Origin
+	ref     *rawRef
+	concept *termUse
+	operand *rawScalar
+	left    *rawScalar
+	right   *rawScalar
+}
+
+func unaryIntegerParticipant(t Term) (string, bool) {
+	if t.Category != "integer_concept" || len(t.Participants) != 2 {
+		return "", false
+	}
+	var input string
+	for _, p := range t.Participants {
+		if p.Name == "result" {
+			if p.Type != "int64" {
+				return "", false
+			}
+		} else if p.Type == "int64" && input == "" {
+			input = p.Name
+		} else {
+			return "", false
+		}
+	}
+	return input, input != ""
+}
+
+func (p *parser) scalarExpression(current bool) *rawScalar {
+	start := p.pos
+	if p.eat("the sum of") {
+		left := p.scalarExpression(current)
+		p.need("and")
+		right := p.scalarExpression(current)
+		p.need("using checked addition")
+		return &rawScalar{origin: p.span(start), left: left, right: right}
+	}
+	type choice struct {
+		ref     *rawRef
+		concept *termUse
+		end     int
+	}
+	var choices []choice
+	if current {
+		p.pos = start
+		if p.eat("that value") {
+			r := rawRef{text: "that value", origin: p.span(start)}
+			choices = append(choices, choice{ref: &r, end: p.pos})
+		}
+	}
+	for _, s := range p.scalarChoices(start) {
+		r := s.ref
+		choices = append(choices, choice{ref: &r, end: s.end})
+	}
+	for _, t := range p.v.Terms {
+		if _, ok := unaryIntegerParticipant(t); !ok {
+			continue
+		}
+		for _, form := range t.Forms {
+			p.pos = start
+			if p.eat(form) {
+				choices = append(choices, choice{concept: &termUse{term: t, origin: p.span(start)}, end: p.pos})
+			}
+		}
+	}
+	p.pos = start
+	if len(choices) != 1 {
+		p.fail("reference", "scalar expression needs exactly one visible int64 reference or unary integer concept", p.tokens[start].text, p.at())
+		return &rawScalar{origin: p.at()}
+	}
+	c := choices[0]
+	p.pos = c.end
+	if c.ref != nil {
+		return &rawScalar{origin: p.span(start), ref: c.ref}
+	}
+	return &rawScalar{origin: p.span(start), concept: c.concept, operand: p.scalarExpression(current)}
+}
+
 // Integer expressions are admitted only in retention/inclusion comparison
 // operands. Other scalar positions retain their existing reference-only grammar.
 type rawInteger struct {

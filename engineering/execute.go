@@ -333,7 +333,7 @@ func (e *evaluator) preflight(n *Node, path string) error {
 		if n.ID == "" || n.Rule == nil || !((n.Type == "sequence<int64>" && n.Rule.Value == "copy_on_return") || (n.Type == "int64" && n.Rule.Value == "copy_value")) {
 			return unsupported("unsupported value scope")
 		}
-	case "create_accumulator", "checked_add_store", "integer_literal", "integer_value", "return_integer":
+	case "create_accumulator", "checked_add_store", "checked_add_value", "integer_literal", "integer_value", "return_integer":
 		if err := e.preflightScalar(n); err != nil {
 			return err
 		}
@@ -518,7 +518,7 @@ func (e *evaluator) eval(n *Node, env *activation) (flow, error) {
 	e.next++
 	id := e.next
 	switch n.Kind {
-	case "create_accumulator", "checked_add_store", "integer_literal", "integer_value", "return_integer":
+	case "create_accumulator", "checked_add_store", "checked_add_value", "integer_literal", "integer_value", "return_integer":
 		return e.evalScalar(n, env, id)
 	case "value_scope":
 		frame := &activation{parent: env, values: map[string]cell{}, scope: n.ID, id: id}
