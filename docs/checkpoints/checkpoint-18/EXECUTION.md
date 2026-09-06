@@ -1,6 +1,6 @@
 # Checkpoint 18 execution record
 
-Commands use `docs/checkpoints/checkpoint-18/context.json`, `docs/checkpoints/checkpoint-17/vocabulary.json`, and `engineering/testdata/profile.json` with `go run ./cmd/describe -execute`.
+Commands use `docs/checkpoints/checkpoint-18/context.json`, `docs/checkpoints/checkpoint-18/vocabulary.json`, and `engineering/testdata/profile.json` with `go run ./cmd/describe -execute`.
 
 | Source / inputs | Exit | Observed result | Steps / concise update trace |
 |---|---:|---|---|

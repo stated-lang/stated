@@ -131,6 +131,11 @@ func (r *resolver) stop(target string, o Origin) *Node {
 	n.Origins = append(n.Origins, r.meaning("witness"))
 	return n
 }
+func traversalExit(target string, o Origin) *Node {
+	n := unit("exit_traversal", o)
+	n.Target = target
+	return n
+}
 func (r *resolver) traverse(src Reference, origin Origin, order *Origin) (*Node, Reference) {
 	n := unit("traverse", origin)
 	n.Origins = append(n.Origins, r.meaning("traverse"))
@@ -464,6 +469,16 @@ func (r *resolver) resolveSequentialAccumulation(d *rawDocument) error {
 	if err != nil {
 		return err
 	}
+	var limit Reference
+	if a.stop != nil {
+		limit, err = r.scalar(a.stop.limit)
+		if err != nil {
+			return err
+		}
+		if a.stop.relation.term.Operation != "greater_than" {
+			return &Diagnostic{Category: "term", Message: "accumulation stopping requires strict greater-than", Reference: a.stop.relation.term.Canonical, At: a.stop.relation.origin}
+		}
+	}
 	roles, ok := binaryIntegerParticipants(a.update.term)
 	if !ok || a.update.term.Realization == nil {
 		return &Diagnostic{Category: "type", Message: "accumulation update requires an int64, int64 to int64 concept", At: a.update.origin}
@@ -478,11 +493,18 @@ func (r *resolver) resolveSequentialAccumulation(d *rawDocument) error {
 	} else {
 		root.Rule = &Commitment{"copy_value", d.origin}
 	}
-	r.out.Outcome = Outcome{Property: property, Participants: []Reference{src, initial}, Origins: root.Origins}
+	participants := []Reference{src, initial}
+	if a.stop != nil {
+		participants = append(participants, limit)
+	}
+	r.out.Outcome = Outcome{Property: property, Participants: participants, Origins: root.Origins}
 	acc := Binder{ID: r.id("accumulator"), Type: "int64", Origin: a.initial.origin}
 	accRef := Reference{ID: acc.ID, Type: "int64", Origin: a.initial.origin}
 	createAcc := &Node{Kind: "create_accumulator", Type: "unit", Binder: &acc, Target: root.ID, Source: &initial, Origins: root.Origins}
 	tr, current := r.traverse(src, d.origin, nil)
+	if a.stop != nil {
+		tr.ID = r.id("traversal")
+	}
 	update, err := r.instantiate(*a.update.term.Realization, map[string]Reference{roles["accumulated"]: accRef, roles["current"]: current}, a.update.origin)
 	if err != nil {
 		return err
@@ -496,6 +518,13 @@ func (r *resolver) resolveSequentialAccumulation(d *rawDocument) error {
 		return err
 	}
 	root.Items = []*Node{createAcc}
+	stopBranch := func() *Node {
+		comparison := &Node{Kind: "greater_than", Type: "boolean", Left: &accRef, Right: &limit, Rule: &Commitment{"exact_int64", vo(a.stop.relation.term)}, Origins: []Origin{a.stop.origin, a.stop.accumulator, vo(a.stop.relation.term)}}
+		branch := unit("branch", a.stop.origin)
+		branch.Test = comparison
+		branch.Then = traversalExit(tr.ID, a.stop.origin)
+		return branch
+	}
 	if a.prefix {
 		s, createStore := r.create("sequence", d.origin)
 		s.Owner = root.ID
@@ -505,11 +534,17 @@ func (r *resolver) resolveSequentialAccumulation(d *rawDocument) error {
 		phase := r.defaultChoice("phase_order")
 		step.Rule = &phase
 		step.Items = []*Node{boundUpdate, appendUpdated}
+		if a.stop != nil {
+			step.Items = append(step.Items, stopBranch())
+		}
 		tr.Items = []*Node{step}
 		ret := &Node{Kind: "return_value", Type: "sequence<int64>", Source: &Reference{ID: s.ID, Type: s.Type, Origin: d.origin}, Rule: &Commitment{"copy_on_return", d.origin}, Origins: root.Origins}
 		root.Items = append(root.Items, createStore, tr, ret)
 	} else {
 		tr.Items = []*Node{boundUpdate}
+		if a.stop != nil {
+			tr.Items = append(tr.Items, stopBranch())
+		}
 		ret := &Node{Kind: "return_integer", Type: "int64", Source: &accRef, Origins: root.Origins}
 		root.Items = append(root.Items, tr, ret)
 	}

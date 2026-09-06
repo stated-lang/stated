@@ -1,0 +1,1 @@
+Accumulate the input values in encounter order, starting from the initial value, using doubled accumulation. After each update, stop if the accumulated value is greater than the limit. Collect each updated accumulated value into a fresh sequence.

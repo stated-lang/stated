@@ -904,37 +904,6 @@
       "participants": [{"name":"source","type":"sequence<int64>"},{"name":"result","type":"sequence<int64>"}],
       "definition": "Apply the transformed sequence definition.",
       "realization": {"kind":"composed","definition":"doubled-sequence","bindings":[{"formal":"source","actual":"source"}]}
-    },
-    {
-      "id": "running-addition",
-      "canonical": "running addition",
-      "forms": ["running addition"],
-      "category": "integer_concept",
-      "operation": "produce",
-      "participants": [{"name":"current","type":"int64"},{"name":"accumulated","type":"int64"},{"name":"result","type":"int64"}],
-      "definition": "Apply the ordinary source-defined binary integer update.",
-      "realization": {"kind":"composed","definition":"running-addition","bindings":[{"formal":"accumulated","actual":"accumulated"},{"formal":"input","actual":"current"}]}
-    },
-    {
-      "id": "doubled-accumulation",
-      "canonical": "doubled accumulation",
-      "forms": ["doubled accumulation"],
-      "category": "integer_concept",
-      "operation": "produce",
-      "participants": [{"name":"accumulated","type":"int64"},{"name":"current","type":"int64"},{"name":"result","type":"int64"}],
-      "definition": "Apply the ordinary source-defined binary integer update.",
-      "realization": {"kind":"composed","definition":"doubled-accumulation","bindings":[{"formal":"accumulated","actual":"accumulated"},{"formal":"input","actual":"current"}]}
-    },
-    {
-      "id": "prefix-values",
-      "canonical": "the prefix values of",
-      "forms": ["the prefix values of"],
-      "result_forms": ["those prefixes"],
-      "category": "sequence_concept",
-      "operation": "produce",
-      "participants": [{"name":"source","type":"sequence<int64>"},{"name":"result","type":"sequence<int64>"}],
-      "definition": "Apply the ordinary source-defined prefix producer.",
-      "realization": {"kind":"composed","definition":"prefix-producer","bindings":[{"formal":"source","actual":"source"}]}
     }
   ],
   "definitions": [
@@ -1181,30 +1150,6 @@
       "participants": [{"id":"source","forms":["the source"],"type":"sequence<int64>","access":"read_only"}],
       "result": "sequence<int64>",
       "body_file": "doubled-sequence.txt"
-    },
-    {
-      "id": "running-addition",
-      "participants": [
-        {"id":"accumulated","forms":["the accumulated value"],"type":"int64","access":"read_only"},
-        {"id":"input","forms":["the input value"],"type":"int64","access":"read_only"}
-      ],
-      "result": "int64",
-      "body_file": "../checkpoint-18/running-addition.txt"
-    },
-    {
-      "id": "doubled-accumulation",
-      "participants": [
-        {"id":"accumulated","forms":["the accumulated value"],"type":"int64","access":"read_only"},
-        {"id":"input","forms":["the input value"],"type":"int64","access":"read_only"}
-      ],
-      "result": "int64",
-      "body_file": "../checkpoint-18/doubled-accumulation.txt"
-    },
-    {
-      "id": "prefix-producer",
-      "participants": [{"id":"source","forms":["the source input"],"type":"sequence<int64>","access":"read_only"}],
-      "result": "sequence<int64>",
-      "body_file": "../checkpoint-18/prefix-producer.txt"
     }
   ]
 }

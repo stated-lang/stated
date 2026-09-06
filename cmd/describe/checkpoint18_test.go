@@ -8,7 +8,7 @@ import (
 )
 
 func TestCheckpoint18AccumulationCLI(t *testing.T) {
-	base := []string{"-context", "../../docs/checkpoints/checkpoint-18/context.json", "-vocabulary", "../../docs/checkpoints/checkpoint-17/vocabulary.json", "-profile", "../../engineering/testdata/profile.json", "-execute"}
+	base := []string{"-context", "../../docs/checkpoints/checkpoint-18/context.json", "-vocabulary", "../../docs/checkpoints/checkpoint-18/vocabulary.json", "-profile", "../../engineering/testdata/profile.json", "-execute"}
 	for _, tc := range []struct {
 		source, inputs, resultType string
 		integer                    *int64

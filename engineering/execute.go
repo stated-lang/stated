@@ -297,6 +297,9 @@ func Execute(c *Composition, inputs map[string]RuntimeValue, options ExecutionOp
 	if len(extra) > 0 {
 		return e.execution, inputError(extra[0], "unknown runtime input")
 	}
+	if err := validateTraversalExitTargets(c.Body, nil, map[*Node]bool{}); err != nil {
+		return e.execution, err
+	}
 	if err := e.preflight(c.Body, "body"); err != nil {
 		return e.execution, err
 	}
@@ -316,6 +319,50 @@ func Execute(c *Composition, inputs map[string]RuntimeValue, options ExecutionOp
 	}
 	return e.execution, nil
 }
+
+// validateTraversalExitTargets proves the control relationship from graph
+// structure before execution. A traversal exit can name only one lexically
+// enclosing traversal, never a definition, value scope, sibling, or caller.
+func validateTraversalExitTargets(n *Node, enclosing map[string]bool, seen map[*Node]bool) error {
+	if n == nil {
+		return nil
+	}
+	if seen[n] {
+		// The ordinary preflight reports non-tree graphs. Avoid recursing a
+		// cycle here before that existing diagnostic gets its turn.
+		return nil
+	}
+	seen[n] = true
+	next := enclosing
+	if n.Kind == "traverse" && n.ID != "" {
+		next = make(map[string]bool, len(enclosing)+1)
+		for id := range enclosing {
+			next[id] = true
+		}
+		next[n.ID] = true
+	}
+	if n.Kind == "exit_traversal" && !enclosing[n.Target] {
+		return runtimeError("execution_unsupported", "traversal exit target is not an enclosing traversal", n, "body")
+	}
+	for _, child := range n.Items {
+		childScopes := next
+		// A definition body has its own control boundary. Its exits may not
+		// name a traversal belonging to the caller.
+		if n.Kind == "definition_instance" {
+			childScopes = nil
+		}
+		if err := validateTraversalExitTargets(child, childScopes, seen); err != nil {
+			return err
+		}
+	}
+	for _, child := range []*Node{n.Test, n.Then, n.Else} {
+		if err := validateTraversalExitTargets(child, next, seen); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (e *evaluator) preflight(n *Node, path string) error {
 	if n == nil {
 		return runtimeError("execution_unsupported", "missing executable node", n, path)
@@ -397,6 +444,10 @@ func (e *evaluator) preflight(n *Node, path string) error {
 	case "stop":
 		if n.Target == "" || n.Value == nil {
 			return unsupported("stop needs target and result")
+		}
+	case "exit_traversal":
+		if n.Target == "" || n.Value != nil || n.Type != "unit" {
+			return unsupported("traversal exit needs one target and no result")
 		}
 	case "definition_instance":
 		if n.Instance == nil || len(n.Items) != 1 || n.Items[0].Type != n.Type || (n.Type != "boolean" && n.Type != "sequence<int64>" && n.Type != "int64") {
@@ -616,7 +667,7 @@ func (e *evaluator) eval(n *Node, env *activation) (flow, error) {
 			}
 			start = *earlier.position + 1
 		}
-		frame := &activation{parent: env, values: map[string]cell{}, id: id}
+		frame := &activation{parent: env, values: map[string]cell{}, scope: n.ID, id: id}
 		length := len(src.values)
 		for i := start; i < length; i++ {
 			if err := e.charge(n); err != nil {
@@ -626,8 +677,17 @@ func (e *evaluator) eval(n *Node, env *activation) (flow, error) {
 			frame.values[n.Binder.ID] = cell{integer: v, scalar: true, sequence: src, position: position(i)}
 			e.emit(n, id, TraceEvent{Kind: "visit", Source: src.id, SourceActivation: src.activation, Position: position(i), Value: intValue(v)})
 			out, err := e.evaluateItems(n.Items, frame)
-			if err != nil || out.kind != continuation {
+			if err != nil {
 				return out, err
+			}
+			if out.kind == targetedStop {
+				if out.target == frame {
+					return flow{}, nil
+				}
+				return out, nil
+			}
+			if out.kind != continuation {
+				return out, nil
 			}
 		}
 		return flow{}, nil
@@ -715,6 +775,13 @@ func (e *evaluator) eval(n *Node, env *activation) (flow, error) {
 		}
 		e.emit(n, id, TraceEvent{Kind: "stop", Target: n.Target, TargetActivation: target.id, Result: boolValue(*n.Value)})
 		return flow{kind: targetedStop, value: *n.Value, target: target}, nil
+	case "exit_traversal":
+		target := env.target(n.Target)
+		if target == nil {
+			return flow{}, e.fail("execution_state", "traversal exit target is not active: "+n.Target, n)
+		}
+		e.emit(n, id, TraceEvent{Kind: "traversal_exit", Target: n.Target, TargetActivation: target.id})
+		return flow{kind: targetedStop, target: target}, nil
 	default:
 		return flow{}, e.fail("execution_unsupported", "unsupported executable node", n)
 	}
