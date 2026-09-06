@@ -65,20 +65,28 @@ func (p *parser) sequenceRef(group bool) rawRef {
 		return rawRef{origin: p.at()}
 	}
 	start := p.pos
-	if p.eat("the sequence at position") {
-		position := p.scalarExpression(false)
-		p.need("in")
-		source := p.nestedSequenceRef()
-		return rawRef{text: "the sequence at position", origin: p.span(start), expr: &rawSequence{rowPosition: position, nestedSource: &source}}
-	}
 	// Select by admitted phrases, never by type or textual proximity. Competing
-	// input/concept/reference phrases are rejected rather than given precedence.
+	// input/concept/reference phrases and the bounded row-selection syntax are
+	// rejected rather than given precedence.
 	type choice struct {
 		ref     rawRef
 		end     int
 		concept *termUse
 	}
 	choices := []choice{}
+	var rowErr error
+	probe := *p
+	if probe.eat("the sequence at position") {
+		position := probe.scalarExpression(false)
+		probe.need("in")
+		source := probe.nestedSequenceRef()
+		if probe.err == nil {
+			origin := probe.span(start)
+			choices = append(choices, choice{ref: rawRef{text: "the sequence at position", origin: origin, expr: &rawSequence{rowPosition: position, nestedSource: &source}}, end: probe.pos})
+		} else {
+			rowErr = probe.err
+		}
+	}
 	for _, in := range p.c.Inputs {
 		for _, form := range in.Forms {
 			p.pos = start
@@ -140,7 +148,7 @@ func (p *parser) sequenceRef(group bool) rawRef {
 			if choices[i].ref.prepared > 0 {
 				prep = &choices[i]
 			}
-			if choices[i].ref.expr != nil && choices[i].ref.expr.concept == nil {
+			if choices[i].ref.expr != nil && choices[i].ref.expr.concept == nil && choices[i].ref.expr.rowPosition == nil {
 				family = &choices[i]
 			}
 		}
@@ -150,9 +158,15 @@ func (p *parser) sequenceRef(group bool) rawRef {
 		}
 	}
 	if len(choices) != 1 {
+		if len(choices) == 0 && rowErr != nil {
+			p.err = rowErr
+			return rawRef{origin: p.at()}
+		}
 		d := &Diagnostic{Category: "reference", Message: "sequence participant needs exactly one admitted input, concept, or result phrase", Reference: p.tokens[start].text, At: p.at()}
 		for _, candidate := range choices {
 			switch {
+			case candidate.ref.expr != nil && candidate.ref.expr.rowPosition != nil:
+				d.Candidates = append(d.Candidates, Candidate{ID: "row-selection", Declaration: candidate.ref.origin})
 			case candidate.ref.prepared > 0:
 				prep := p.preparations[candidate.ref.prepared-1]
 				d.Candidates = append(d.Candidates, Candidate{ID: prep.diagnosticID, Declaration: prep.resultOrigin})
@@ -169,6 +183,9 @@ func (p *parser) sequenceRef(group bool) rawRef {
 	}
 	c := choices[0]
 	p.pos = c.end
+	if c.ref.expr != nil && c.ref.expr.rowPosition != nil {
+		return c.ref
+	}
 	if c.concept == nil {
 		// A context form may already contain its sequence noun ("the reference
 		// sequence") or leave it to the surrounding prose ("the input values").

@@ -133,6 +133,7 @@ type rawWorklist struct {
 	policy                 string
 	expansion              termUse
 	admission              *rawTest
+	stopping               *rawTest
 	origin                 Origin
 }
 
@@ -698,7 +699,17 @@ func (p *parser) document() (*rawDocument, error) {
 		} else if p.matches("Admit") || p.matches("Record") {
 			p.fail("syntax", "incomplete worklist admission and recording clauses", p.tokens[p.pos].text, p.at())
 		}
-		p.need("After removing each value, append it to a fresh result sequence. Add")
+		p.need("After removing each value, append it to a fresh result sequence.")
+		if p.eat("Stop processing if that value is") {
+			stopStart := p.pos - 6
+			relation := p.term("equality_relation", true)
+			target := p.scalarRef()
+			p.need(".")
+			if relation != nil {
+				w.stopping = &rawTest{kind: "equality", origin: p.span(stopStart), term: relation.term, ref: target}
+			}
+		}
+		p.need("Add")
 		expansionStart := p.pos
 		type match struct {
 			term Term
@@ -737,6 +748,9 @@ func (p *parser) document() (*rawDocument, error) {
 		w.origin = p.span(start)
 		d.worklist, d.origin = w, w.origin
 		d.inputs = []rawRef{w.seeds, w.expansionSource}
+		if w.stopping != nil {
+			d.inputs = append(d.inputs, w.stopping.ref)
+		}
 		if p.err == nil && p.tokens[p.pos].text != "<eof>" && !(p.boundary == "otherwise" && p.matches("Otherwise")) {
 			p.fail("syntax", "unrecognized trailing material", p.tokens[p.pos].text, p.at())
 		}

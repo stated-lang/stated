@@ -17,6 +17,16 @@ func (r *resolver) resolveWorklist(d *rawDocument) error {
 	if err != nil {
 		return err
 	}
+	var target Reference
+	if w.stopping != nil {
+		if w.stopping.kind != "equality" || w.stopping.term.Operation != "equality" {
+			return &Diagnostic{Category: "term", Message: "worklist stopping requires exact integer equality", Reference: w.stopping.term.Canonical, At: w.stopping.origin}
+		}
+		target, err = r.scalar(w.stopping.ref)
+		if err != nil {
+			return err
+		}
+	}
 
 	root := &Node{Kind: "value_scope", Type: "sequence<int64>", ID: r.id("worklistScope"), Rule: &Commitment{"copy_on_return", w.origin}, Origins: []Origin{w.origin}}
 	work := &Worklist{ID: r.id("worklist"), Owner: root.ID, Policy: w.policy,
@@ -107,7 +117,17 @@ func (r *resolver) resolveWorklist(d *rawDocument) error {
 	}
 	cycle := unit("sequence", w.origin)
 	cycle.Rule = &Commitment{"complete_before_next", w.origin}
-	cycle.Items = []*Node{appendResult, boundExpansion}
+	cycle.Items = []*Node{appendResult}
+	if w.stopping != nil {
+		comparison := equality(removed, target, w.stopping.origin, vo(w.stopping.term))
+		stop := unit("exit_iteration", w.stopping.origin)
+		stop.Target = repeat.ID
+		decision := unit("branch", w.stopping.origin)
+		decision.Test, decision.Then, decision.Else = comparison, stop, boundExpansion
+		cycle.Items = append(cycle.Items, decision)
+	} else {
+		cycle.Items = append(cycle.Items, boundExpansion)
+	}
 	boundRemoval, err := r.consumeResult(remove, removedBinder, cycle, w.origin)
 	if err != nil {
 		return err
@@ -127,10 +147,17 @@ func (r *resolver) resolveWorklist(d *rawDocument) error {
 	if err != nil {
 		return err
 	}
-	r.out.Outcome = Outcome{Property: "process_worklist", Participants: []Reference{seeds, expansionSource}, Origins: []Origin{w.origin}}
+	participants := []Reference{seeds, expansionSource}
+	if w.stopping != nil {
+		participants = append(participants, target)
+	}
+	r.out.Outcome = Outcome{Property: "process_worklist", Participants: participants, Origins: []Origin{w.origin}}
 	r.out.Commitments["worklist_policy"] = Commitment{w.policy, w.origin}
 	if w.admission != nil {
 		r.out.Commitments["worklist_admission"] = Commitment{"absent_by_source_defined_linear_membership_then_record_then_schedule", w.admission.origin}
+	}
+	if w.stopping != nil {
+		r.out.Commitments["worklist_stopping"] = Commitment{"append_then_exact_int64_equality_then_targeted_iteration_exit", w.stopping.origin}
 	}
 	return r.enclosePreparations(d)
 }

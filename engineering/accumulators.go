@@ -325,14 +325,13 @@ func (e *evaluator) evalScalar(n *Node, env *activation, id uint64) (flow, error
 		}
 		index := int(attempted)
 		row := &runtimeSequence{id: fmt.Sprintf("%s/row/%d", source.id, index), activation: id, values: source.rows[index]}
-		event := TraceEvent{Kind: "row_read", Source: source.id, SourceActivation: source.activation, Position: position(index), Length: position(len(row.values)), ResultType: "sequence<int64>", Left: &TraceOperand{Reference: positionResult.scalarReference, ReferenceActivation: env.referenceActivation(positionResult.scalarReference), Value: attempted, Source: positionResult.scalarSource, SourceActivation: positionResult.scalarActivation, Position: positionResult.scalarPosition, Occurrence: positionResult.scalarOccurrence}}
 		if e.options.Trace {
 			e.execution.rowSnapshots++
 			contents := make([]int64, len(row.values))
 			copy(contents, row.values)
-			event.Contents = &contents
+			event := TraceEvent{Kind: "row_read", Source: source.id, SourceActivation: source.activation, Position: position(index), Length: position(len(row.values)), ResultType: "sequence<int64>", Contents: &contents, Left: &TraceOperand{Reference: positionResult.scalarReference, ReferenceActivation: env.referenceActivation(positionResult.scalarReference), Value: attempted, Source: positionResult.scalarSource, SourceActivation: positionResult.scalarActivation, Position: positionResult.scalarPosition, Occurrence: positionResult.scalarOccurrence}}
+			e.emit(n, id, event)
 		}
-		e.emit(n, id, event)
 		return flow{kind: sequenceResult, sequence: row}, nil
 	case "sequence_length":
 		// Node entry and this representation-observation charge form the entire

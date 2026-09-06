@@ -1,0 +1,8 @@
+{
+  "inputs": [
+    {"id": "seeds", "forms": ["the seed"], "type": "sequence<int64>"},
+    {"id": "adjacency", "forms": ["the adjacency sequences"], "type": "sequence<sequence<int64>>"},
+    {"id": "target", "forms": ["the target"], "type": "int64"},
+    {"id": "preparation", "forms": ["the preparation sequence"], "type": "sequence<int64>"}
+  ]
+}
