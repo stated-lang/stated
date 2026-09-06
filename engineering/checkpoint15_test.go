@@ -284,9 +284,9 @@ func TestCheckpoint15OrdinaryDefinitionInstancesRemainDisjoint(t *testing.T) {
 			}
 			boundUses++
 		})
-		// Complete-computation conditionals bind both comparison operands in
-		// addition to the outer and branch-local prepared results.
-		if boundUses != 5 {
+		// Reference-only conditional operands retain their historical direct
+		// comparison path; only the outer and branch-local results bind here.
+		if boundUses != 3 {
 			t.Fatalf("missing outer/branch-local result bindings: %d", boundUses)
 		}
 	}

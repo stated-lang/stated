@@ -50,35 +50,78 @@ func conditionalInputs27(input, reference []int64, threshold, cutoff int64) map[
 
 func TestCheckpoint27ComputedConditionalAlternativeTypesAndOrder(t *testing.T) {
 	computedCondition := "If the doubled value of the threshold is greater than the quadrupled value of the cutoff, "
-	for _, source := range []string{
-		computedCondition + strings.SplitN(conditionalInteger, ", ", 2)[1],
-		computedCondition + strings.SplitN(conditionalSequence, ", ", 2)[1],
-		computedCondition + strings.SplitN(conditionalBoolean, ", ", 2)[1],
+	for _, tc := range []struct {
+		name, source string
+		assert       func(*testing.T, Execution)
+	}{
+		{"integer", conditionalInteger, func(t *testing.T, x Execution) {
+			if x.Integer == nil || *x.Integer != 3 {
+				t.Fatalf("integer result = %#v", x.Integer)
+			}
+		}},
+		{"sequence", conditionalSequence, func(t *testing.T, x Execution) {
+			if x.Collection == nil || !reflect.DeepEqual(*x.Collection, []int64{4, 7}) {
+				t.Fatalf("sequence result = %#v", x.Collection)
+			}
+		}},
+		{"boolean", conditionalBoolean, func(t *testing.T, x Execution) {
+			if x.Result == nil || !*x.Result {
+				t.Fatalf("boolean result = %#v", x.Result)
+			}
+		}},
 	} {
-		c, v, p := conditional27Config(t)
-		d, err := Compile(source, c, v, p)
-		if err != nil {
-			t.Fatal(err)
-		}
-		x, err := Execute(d, conditionalInputs27([]int64{4, 7, 4}, []int64{9, 2}, 5, 1), ExecutionOptions{StepBudget: DefaultStepBudget, Trace: true})
-		if err != nil {
-			t.Fatal(err)
-		}
-		order := selectedDefinitionOrder(x, "integer-double", "integer-quadruple")
-		if !reflect.DeepEqual(order, []string{"integer-double", "integer-quadruple", "integer-double", "integer-double"}) || count24(x, "greater_than") != 1 {
-			t.Fatalf("computed operands/order = %v", order)
-		}
-		comparisonIndex, binds := -1, []int{}
-		for i, event := range x.Trace {
-			if event.Kind == "result_bind" && event.ResultType == "int64" {
-				binds = append(binds, i)
-			}
-			if event.Kind == "greater_than" {
-				comparisonIndex = i
-			}
-		}
-		if len(binds) < 4 || binds[len(binds)-2] >= binds[len(binds)-1] || binds[len(binds)-1] >= comparisonIndex {
-			t.Fatalf("operand bindings/comparison = %v/%d", binds, comparisonIndex)
+		for _, branch := range []struct {
+			name              string
+			threshold, cutoff int64
+			assert            func(*testing.T, Execution)
+		}{
+			{"then", 5, 1, tc.assert},
+			{"else", 0, 1, map[string]func(*testing.T, Execution){
+				"integer": func(t *testing.T, x Execution) {
+					if x.Integer == nil || *x.Integer != 15 {
+						t.Fatalf("integer else = %#v", x.Integer)
+					}
+				},
+				"sequence": func(t *testing.T, x Execution) {
+					if x.Collection == nil || !reflect.DeepEqual(*x.Collection, []int64{4, 7, 4}) {
+						t.Fatalf("sequence else = %#v", x.Collection)
+					}
+				},
+				"boolean": func(t *testing.T, x Execution) {
+					if x.Result == nil || *x.Result {
+						t.Fatalf("boolean else = %#v", x.Result)
+					}
+				},
+			}[tc.name]},
+		} {
+			t.Run(tc.name+"/"+branch.name, func(t *testing.T) {
+				c, v, p := conditional27Config(t)
+				d, err := Compile(computedCondition+strings.SplitN(tc.source, ", ", 2)[1], c, v, p)
+				if err != nil {
+					t.Fatal(err)
+				}
+				x, err := Execute(d, conditionalInputs27([]int64{4, 7, 4}, []int64{9, 2}, branch.threshold, branch.cutoff), ExecutionOptions{StepBudget: DefaultStepBudget, Trace: true})
+				if err != nil {
+					t.Fatal(err)
+				}
+				branch.assert(t, x)
+				order := selectedDefinitionOrder(x, "integer-double", "integer-quadruple")
+				if !reflect.DeepEqual(order, []string{"integer-double", "integer-quadruple", "integer-double", "integer-double"}) || count24(x, "greater_than") != 1 {
+					t.Fatalf("computed operands/order = %v", order)
+				}
+				comparisonIndex, binds := -1, []int{}
+				for i, event := range x.Trace {
+					if event.Kind == "result_bind" && event.ResultType == "int64" {
+						binds = append(binds, i)
+					}
+					if event.Kind == "greater_than" {
+						comparisonIndex = i
+					}
+				}
+				if len(binds) < 4 || binds[len(binds)-2] >= binds[len(binds)-1] || binds[len(binds)-1] >= comparisonIndex {
+					t.Fatalf("operand bindings/comparison = %v/%d", binds, comparisonIndex)
+				}
+			})
 		}
 	}
 

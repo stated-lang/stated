@@ -1,0 +1,1 @@
+First compute the sum of the limit and one using checked addition. Then collect the reference sequence values in encounter order into a fresh sequence. Retain every occurrence.

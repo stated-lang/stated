@@ -187,6 +187,7 @@ type parser struct {
 
 type rawPreparation struct {
 	expression   rawRef
+	scalar       *rawScalar
 	resultType   string
 	resultForms  []string
 	term         Term
@@ -195,8 +196,25 @@ type rawPreparation struct {
 	diagnosticID string
 }
 
-// preparationExpression admits the two existing value-producing concept
-// families without creating a second preparation grammar or scheduler.
+func distinctForms(groups ...[]string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, group := range groups {
+		for _, form := range group {
+			key, _ := phraseKey(form)
+			if !seen[key] {
+				seen[key] = true
+				out = append(out, form)
+			}
+		}
+	}
+	return out
+}
+
+// preparationExpression preserves the existing concept-specific preparation
+// forms and additionally admits the bounded scalar-expression grammar. Scalar
+// preparations export a generic vocabulary-declared form, plus any forms of a
+// top-level concept; sequence preparations retain only their concept forms.
 func (p *parser) preparationExpression() rawPreparation {
 	start := p.pos
 	type choice struct {
@@ -205,7 +223,8 @@ func (p *parser) preparationExpression() rawPreparation {
 	}
 	var choices []choice
 	for _, term := range p.v.Terms {
-		if term.Category != "integer_concept" && term.Category != "sequence_concept" {
+		_, unary := unaryIntegerParticipant(term)
+		if term.Category != "sequence_concept" && !(term.Category == "integer_concept" && !unary) {
 			continue
 		}
 		for _, form := range term.Forms {
@@ -216,8 +235,21 @@ func (p *parser) preparationExpression() rawPreparation {
 		}
 	}
 	p.pos = start
+	if len(choices) == 0 {
+		p.pos = start
+		expression := p.scalarExpression(false)
+		if len(p.v.ScalarPreparationForms) == 0 {
+			p.fail("metadata", "scalar preparation requires exactly one vocabulary result-reference declaration", "preparation_reference", expression.origin)
+			return rawPreparation{}
+		}
+		forms := append([]string(nil), p.v.ScalarPreparationForms...)
+		if expression.concept != nil {
+			forms = distinctForms(forms, expression.concept.term.ResultForms)
+		}
+		return rawPreparation{scalar: expression, resultType: "int64", resultForms: forms, resultOrigin: expression.origin}
+	}
 	if len(choices) != 1 {
-		p.fail("reference", "preparation requires exactly one admitted integer or sequence concept expression", p.tokens[start].text, p.at())
+		p.fail("reference", "preparation requires exactly one admitted concept expression", p.tokens[start].text, p.at())
 		return rawPreparation{}
 	}
 	selected := choices[0]
@@ -243,7 +275,11 @@ func (p *parser) preparationExpression() rawPreparation {
 		ref = rawRef{text: selected.term.Canonical, expr: &rawSequence{concept: &use, parameter: parameter, source: p.sequenceRef(false)}}
 	}
 	ref.origin = p.span(start)
-	return rawPreparation{expression: ref, resultType: resultType, resultForms: selected.term.ResultForms, term: selected.term, resultOrigin: ref.origin}
+	forms := append([]string(nil), selected.term.ResultForms...)
+	if resultType == "int64" {
+		forms = distinctForms(p.v.ScalarPreparationForms, forms)
+	}
+	return rawPreparation{expression: ref, resultType: resultType, resultForms: forms, term: selected.term, resultOrigin: ref.origin}
 }
 
 func (p *parser) at() Origin { s := p.tokens[p.pos].span; return Origin{Kind: "source", Span: &s} }
@@ -465,7 +501,11 @@ func (p *parser) document() (*rawDocument, error) {
 		prep := p.preparationExpression()
 		p.need(".")
 		prep.origin = p.span(start)
-		prep.diagnosticID = "preparation" + strconv.Itoa(len(p.preparations)+1) + ":" + prep.term.ID
+		kind := prep.term.ID
+		if prep.scalar != nil {
+			kind = "scalar-expression"
+		}
+		prep.diagnosticID = "preparation" + strconv.Itoa(len(p.preparations)+1) + ":" + kind
 		p.preparations = append(p.preparations, prep)
 	}
 	if len(p.preparations) > base {

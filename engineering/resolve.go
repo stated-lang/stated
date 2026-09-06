@@ -737,35 +737,64 @@ func (r *resolver) consumeObservation(producer *Node, origin Origin, consumer fu
 	return r.consumeResult(producer, binder, consumer(observed), origin)
 }
 
+// comparisonOperand can preserve the historical zero-work conditional path for
+// an existing immutable int64 reference. Repetition guards request their older
+// bind-all policy. Every authored computation always returns a node that must
+// execute and bind before its consumer.
+func (r *resolver) comparisonOperand(expression *rawScalar, state *Reference, position, construct string, bindReferences bool) (*Node, *Reference, error) {
+	if !bindReferences && expression != nil && expression.ref != nil && !expression.ref.occurrence {
+		ref, err := r.valueReference(*expression.ref)
+		if err != nil {
+			return nil, nil, err
+		}
+		if ref.Type != "int64" {
+			return nil, nil, &Diagnostic{Category: "type", Message: construct + " " + position + " operand must return int64", At: expression.origin}
+		}
+		return nil, &ref, nil
+	}
+	producer, err := r.resolveScalarExpressionWithState(expression, nil, state)
+	if err != nil {
+		return nil, nil, err
+	}
+	if producer.Type != "int64" {
+		return nil, nil, &Diagnostic{Category: "type", Message: construct + " " + position + " operand must return int64", At: expression.origin}
+	}
+	return producer, nil, nil
+}
+
 // resolveScalarComparison is the shared complete-computation relationship for
-// conditional and repetition guards. Both scalar operands are resolved and
-// type-checked across the whole tree, then runtime completes and binds the left
-// before entering the right, and completes and binds the right before compare.
-func (r *resolver) resolveScalarComparison(leftExpr, rightExpr *rawScalar, state *Reference, relation Term, origin Origin, construct string) (*Node, error) {
-	left, err := r.resolveScalarExpressionWithState(leftExpr, nil, state)
+// conditional and repetition guards. Computed operands complete and bind from
+// left to right. The caller selects its established reference-binding policy.
+func (r *resolver) resolveScalarComparison(leftExpr, rightExpr *rawScalar, state *Reference, relation Term, origin Origin, construct string, bindReferences bool) (*Node, error) {
+	left, leftRef, err := r.comparisonOperand(leftExpr, state, "left", construct, bindReferences)
 	if err != nil {
 		return nil, err
 	}
-	if left.Type != "int64" {
-		return nil, &Diagnostic{Category: "type", Message: construct + " left operand must return int64", At: leftExpr.origin}
-	}
-	right, err := r.resolveScalarExpressionWithState(rightExpr, nil, state)
+	right, rightRef, err := r.comparisonOperand(rightExpr, state, "right", construct, bindReferences)
 	if err != nil {
 		return nil, err
 	}
-	if right.Type != "int64" {
-		return nil, &Diagnostic{Category: "type", Message: construct + " right operand must return int64", At: rightExpr.origin}
+	var leftBinder, rightBinder *Binder
+	if leftRef == nil {
+		b := Binder{ID: r.id("comparisonLeft"), Type: "int64", Origin: leftExpr.origin}
+		leftBinder, leftRef = &b, &Reference{ID: b.ID, Type: "int64", Origin: leftExpr.origin}
 	}
-	leftBinder := Binder{ID: r.id("comparisonLeft"), Type: "int64", Origin: leftExpr.origin}
-	rightBinder := Binder{ID: r.id("comparisonRight"), Type: "int64", Origin: rightExpr.origin}
-	leftRef := Reference{ID: leftBinder.ID, Type: "int64", Origin: leftExpr.origin}
-	rightRef := Reference{ID: rightBinder.ID, Type: "int64", Origin: rightExpr.origin}
-	comparison := &Node{Kind: relation.Operation, Type: "boolean", ID: r.id("comparison"), Left: &leftRef, Right: &rightRef, Rule: &Commitment{"exact_int64", vo(relation)}, Origins: []Origin{origin, leftExpr.origin, rightExpr.origin, vo(relation)}}
-	rightThenComparison, err := r.consumeResult(right, rightBinder, comparison, rightExpr.origin)
-	if err != nil {
-		return nil, err
+	if rightRef == nil {
+		b := Binder{ID: r.id("comparisonRight"), Type: "int64", Origin: rightExpr.origin}
+		rightBinder, rightRef = &b, &Reference{ID: b.ID, Type: "int64", Origin: rightExpr.origin}
 	}
-	return r.consumeResult(left, leftBinder, rightThenComparison, leftExpr.origin)
+	comparison := &Node{Kind: relation.Operation, Type: "boolean", ID: r.id("comparison"), Left: leftRef, Right: rightRef, Rule: &Commitment{"exact_int64", vo(relation)}, Origins: []Origin{origin, leftExpr.origin, rightExpr.origin, vo(relation)}}
+	consumer := comparison
+	if rightBinder != nil {
+		consumer, err = r.consumeResult(right, *rightBinder, consumer, rightExpr.origin)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if leftBinder != nil {
+		consumer, err = r.consumeResult(left, *leftBinder, consumer, leftExpr.origin)
+	}
+	return consumer, err
 }
 
 func (r *resolver) prefixPublication(store *Store, fallback Reference, observation *Node, origin Origin) (*Node, error) {
@@ -1006,7 +1035,7 @@ func (r *resolver) enclosePreparations(d *rawDocument) error {
 
 func (r *resolver) resolveConditional(d *rawDocument) error {
 	c := d.conditional
-	test, err := r.resolveScalarComparison(c.left, c.right, nil, c.relation, c.origin, "conditional")
+	test, err := r.resolveScalarComparison(c.left, c.right, nil, c.relation, c.origin, "conditional", false)
 	if err != nil {
 		return err
 	}
@@ -1053,6 +1082,26 @@ func (r *resolver) resolvePreparations(d *rawDocument) error {
 	for _, prep := range d.preparations {
 		outer := r.sequenceBindings
 		r.sequenceBindings = nil
+		if prep.scalar != nil {
+			producer, err := r.resolveScalarExpressionWithState(prep.scalar, nil, nil)
+			if err != nil {
+				r.sequenceBindings = outer
+				return err
+			}
+			if producer.Type != "int64" {
+				r.sequenceBindings = outer
+				return &Diagnostic{Category: "type", Message: "scalar preparation requires an int64 result", At: prep.resultOrigin}
+			}
+			producer, err = r.bindSequences(r.sequenceBindings, producer)
+			r.sequenceBindings = outer
+			if err != nil {
+				return err
+			}
+			binder := Binder{ID: r.id("preparedResult"), Type: "int64", Origin: prep.resultOrigin}
+			ref := Reference{ID: binder.ID, Type: "int64", Origin: prep.resultOrigin}
+			r.prepared = append(r.prepared, resolvedPreparation{producer: producer, binder: binder, reference: ref, origin: prep.origin, diagnosticID: prep.diagnosticID})
+			continue
+		}
 		var expressionSource rawRef
 		var parameter rawRef
 		if prep.expression.integer != nil {

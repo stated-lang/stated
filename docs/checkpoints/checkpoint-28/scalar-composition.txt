@@ -1,0 +1,1 @@
+First compute the sum of the initial value and one using checked addition. Then if that computed value is greater than the limit, count the reference sequence values in encounter order. Include every occurrence. Otherwise, sum the reference sequence values in encounter order. Include every occurrence.

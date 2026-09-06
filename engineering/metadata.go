@@ -48,10 +48,11 @@ type Term struct {
 	Realization  *Realization  `json:"realization,omitempty"`
 }
 type Vocabulary struct {
-	ID          string            `json:"id"`
-	Terms       []Term            `json:"terms"`
-	Definitions []Definition      `json:"definitions,omitempty"`
-	Sources     map[string]string `json:"-"`
+	ID                     string            `json:"id"`
+	Terms                  []Term            `json:"terms"`
+	Definitions            []Definition      `json:"definitions,omitempty"`
+	ScalarPreparationForms []string          `json:"scalar_preparation_result_forms,omitempty"`
+	Sources                map[string]string `json:"-"`
 }
 type Policy struct {
 	ID          string            `json:"id"`
@@ -268,6 +269,14 @@ func validate(v Vocabulary, p Profile, c Context) error {
 		if !canonical {
 			return metadataError(path, "canonical term must be an admitted form")
 		}
+	}
+	seenPreparationForms := map[string]bool{}
+	for _, form := range v.ScalarPreparationForms {
+		key, err := phraseKey(form)
+		if err != nil || seenPreparationForms[key] {
+			return metadataError("vocabulary.scalar_preparation_result_forms", "invalid or duplicate scalar preparation result-reference form")
+		}
+		seenPreparationForms[key] = true
 	}
 	required := []string{}
 	for category, ops := range frames {

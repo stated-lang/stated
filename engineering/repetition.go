@@ -128,7 +128,7 @@ func (r *resolver) resolveRepetition(d *rawDocument) error {
 	}
 	repeat.Items = []*Node{}
 	if a.guard != nil {
-		guard, guardErr := r.resolveScalarComparison(a.guard.left, a.guard.right, &accRef, a.guard.relation.term, a.guard.origin, "iteration guard")
+		guard, guardErr := r.resolveScalarComparison(a.guard.left, a.guard.right, &accRef, a.guard.relation.term, a.guard.origin, "iteration guard", true)
 		if guardErr != nil {
 			return guardErr
 		}
