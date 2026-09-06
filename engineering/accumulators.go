@@ -82,6 +82,10 @@ func (e *evaluator) preflightScalar(n *Node) error {
 		if n.Type != "int64" || n.ID == "" || n.Source == nil || n.Source.Type != "sequence<int64>" || len(n.Items) != 1 || n.Items[0] == nil || n.Items[0].Type != "int64" || n.Rule == nil || n.Rule.Value != "zero_based_checked_read" {
 			return bad()
 		}
+	case "sequence_length":
+		if n.Type != "int64" || n.ID == "" || n.Source == nil || n.Source.Type != "sequence<int64>" || len(n.Items) != 0 || n.Rule == nil || n.Rule.Value != "stored_sequence_length" {
+			return bad()
+		}
 	}
 	return nil
 }
@@ -294,6 +298,19 @@ func (e *evaluator) evalScalar(n *Node, env *activation, id uint64) (flow, error
 		value := source.values[index]
 		operand := TraceOperand{Reference: positionResult.scalarReference, ReferenceActivation: env.referenceActivation(positionResult.scalarReference), Value: attempted, Source: positionResult.scalarSource, SourceActivation: positionResult.scalarActivation, Position: positionResult.scalarPosition}
 		e.emit(n, id, TraceEvent{Kind: "indexed_read", Source: source.id, SourceActivation: source.activation, Position: position(index), Length: position(len(source.values)), Value: intValue(value), Left: &operand, ResultType: "int64"})
+		return flow{kind: integerResult, integer: value, scalarReference: n.ID, scalarSource: n.ID, scalarActivation: id}, nil
+	case "sequence_length":
+		// Node entry and this representation-observation charge form the entire
+		// operation cost. Neither depends on the number of stored elements.
+		if err := e.charge(n); err != nil {
+			return flow{}, err
+		}
+		source, err := e.source(n.Source, env, n)
+		if err != nil {
+			return flow{}, err
+		}
+		value := int64(len(source.values))
+		e.emit(n, id, TraceEvent{Kind: "sequence_length", Source: source.id, SourceActivation: source.activation, Length: position(len(source.values)), Value: intValue(value), ResultType: "int64"})
 		return flow{kind: integerResult, integer: value, scalarReference: n.ID, scalarSource: n.ID, scalarActivation: id}, nil
 	case "checked_add_store":
 		prior, ok := env.lookup(n.Source.ID)

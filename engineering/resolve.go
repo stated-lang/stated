@@ -886,19 +886,22 @@ func (r *resolver) resolveScalarExpressionWithState(x *rawScalar, current, state
 		return &Node{Kind: "integer_literal", Type: "int64", ID: r.id("integerLiteral"), Integer: x.literal, Origins: []Origin{x.origin}}, nil
 	}
 	if x.sequence != nil {
+		if x.sequence.expr != nil && x.sequence.expr.concept != nil {
+			return nil, &Diagnostic{Category: "type", Message: x.observation + " sequence source must be an existing sequence reference; prepare computed sequence expressions first", At: x.sequence.origin}
+		}
+		source, err := r.participant(*x.sequence, "sequence<int64>")
+		if err != nil {
+			return nil, err
+		}
+		if x.observation == "length" {
+			return &Node{Kind: "sequence_length", Type: "int64", ID: r.id("sequenceLength"), Source: &source, Rule: &Commitment{"stored_sequence_length", x.origin}, Origins: []Origin{x.origin}}, nil
+		}
 		position, err := r.resolveScalarExpressionWithState(x.operand, current, state)
 		if err != nil {
 			return nil, err
 		}
 		if position.Type != "int64" {
 			return nil, &Diagnostic{Category: "type", Message: "indexed-read position must return int64", At: x.operand.origin}
-		}
-		if x.sequence.expr != nil && x.sequence.expr.concept != nil {
-			return nil, &Diagnostic{Category: "type", Message: "indexed-read sequence source must be an existing sequence reference; prepare computed sequence expressions first", At: x.sequence.origin}
-		}
-		source, err := r.participant(*x.sequence, "sequence<int64>")
-		if err != nil {
-			return nil, err
 		}
 		return &Node{Kind: "indexed_read", Type: "int64", ID: r.id("indexedRead"), Source: &source, Items: []*Node{position}, Rule: &Commitment{"zero_based_checked_read", x.origin}, Origins: []Origin{x.origin}}, nil
 	}
