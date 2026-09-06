@@ -85,12 +85,13 @@ type rawActivity struct {
 	updateStore rawRef
 }
 type rawDocument struct {
-	production *termUse
-	retention  *termUse
-	outcome    Term
-	origin     Origin
-	inputs     []rawRef
-	activities []*rawActivity
+	aggregation *termUse
+	production  *termUse
+	retention   *termUse
+	outcome     Term
+	origin      Origin
+	inputs      []rawRef
+	activities  []*rawActivity
 }
 type parser struct {
 	tokens []token
@@ -223,6 +224,8 @@ func parse(source string, v Vocabulary, c Context) (*rawDocument, error) {
 	start := p.pos
 	if u := p.term("production", false); u != nil {
 		return p.production(u, start)
+	} else if u := p.term("aggregation", false); u != nil {
+		return p.aggregation(u, start)
 	} else if p.eat("Check for") {
 		t := p.term("outcome_unary", true)
 		if t != nil {
@@ -418,23 +421,7 @@ func (p *parser) production(u *termUse, start int) (*rawDocument, error) {
 	d.inputs = []rawRef{a.source}
 	p.need(".")
 	d.retention = p.term("retention", true)
-	if p.eat("every") {
-		p.term("occurrence", true)
-		// Unconditional selection uses the same occurrence binder as conditional retention.
-	} else {
-		p.need("each")
-		p.term("value", true)
-		p.need("only when it")
-		start := p.pos
-		condition := &rawCondition{}
-		condition.atoms = append(condition.atoms, p.retentionAtom())
-		for p.err == nil && (p.eat(", and") || p.eat("and")) {
-			p.need("it")
-			condition.atoms = append(condition.atoms, p.retentionAtom())
-		}
-		condition.origin = p.span(start)
-		a.condition = condition
-	}
+	a.condition = p.inclusion()
 	p.need(".")
 	if p.err == nil && p.tokens[p.pos].text != "<eof>" {
 		p.fail("syntax", "unrecognized trailing material", p.tokens[p.pos].text, p.at())
@@ -462,4 +449,48 @@ func (p *parser) retentionAtom() *rawTest {
 	}
 	return &rawTest{kind: "membership", term: absent.term, origin: absent.origin,
 		ref: rawRef{text: ref.term.Canonical, origin: ref.origin, storeKind: ref.term.Operation, scope: "result"}, lookup: lookup}
+}
+
+// Collection retention and scalar inclusion share the complete condition grammar.
+func (p *parser) inclusion() *rawCondition {
+	if p.eat("every") {
+		p.term("occurrence", true)
+		// Unconditional selection uses the same occurrence binder as conditional retention.
+	} else {
+		p.need("each")
+		p.term("value", true)
+		p.need("only when it")
+		start := p.pos
+		condition := &rawCondition{}
+		condition.atoms = append(condition.atoms, p.retentionAtom())
+		for p.err == nil && (p.eat(", and") || p.eat("and")) {
+			p.need("it")
+			condition.atoms = append(condition.atoms, p.retentionAtom())
+		}
+		condition.origin = p.span(start)
+		return condition
+	}
+	return nil
+}
+func (p *parser) aggregation(u *termUse, start int) (*rawDocument, error) {
+	d := &rawDocument{aggregation: u, outcome: u.term}
+	a := &rawActivity{kind: "aggregate", term: u.term}
+	a.source = p.sequenceRef(false)
+	p.term("values", a.source.expr == nil)
+	a.order = p.order()
+	a.origin = p.span(start)
+	d.origin = a.origin
+	d.inputs = []rawRef{a.source}
+	p.need(".")
+	d.retention = p.term("inclusion", true)
+	a.condition = p.inclusion()
+	p.need(".")
+	if p.err == nil && p.tokens[p.pos].text != "<eof>" {
+		p.fail("syntax", "unrecognized trailing material", p.tokens[p.pos].text, p.at())
+	}
+	d.activities = []*rawActivity{a}
+	if p.err != nil {
+		return nil, p.err
+	}
+	return d, nil
 }

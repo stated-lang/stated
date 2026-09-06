@@ -26,17 +26,26 @@ type ExecutionOptions struct {
 	Trace      bool
 }
 type Execution struct {
-	// Exactly one result field is non-nil on success; both are nil on error.
+	// Exactly one result field is non-nil on success; all are nil on error.
 	// Collection owns its mutable API slice independently of inputs/other runs.
 	Result     *bool        `json:"result,omitempty"`
 	Collection *[]int64     `json:"-"`
+	Integer    *int64       `json:"-"`
 	Steps      uint64       `json:"steps"`
 	Trace      []TraceEvent `json:"trace,omitempty"`
 }
 
-// MarshalJSON preserves the boolean wire shape. A sequence has an explicit type
-// tag and an array result, including [] for successful empty production.
+// MarshalJSON preserves boolean and sequence wire shapes. Integer results carry
+// an explicit int64 tag, including a present numeric zero on successful empty input.
 func (x Execution) MarshalJSON() ([]byte, error) {
+	if x.Integer != nil {
+		return json.Marshal(struct {
+			ResultType string       `json:"result_type"`
+			Result     int64        `json:"result"`
+			Steps      uint64       `json:"steps"`
+			Trace      []TraceEvent `json:"trace,omitempty"`
+		}{"int64", *x.Integer, x.Steps, x.Trace})
+	}
 	type legacy Execution
 	if x.Collection == nil {
 		return json.Marshal(legacy(x))
@@ -57,6 +66,8 @@ type TraceOperand struct {
 	Position         *int   `json:"position,omitempty"`
 }
 type TraceEvent struct {
+	Prior            *int64        `json:"prior,omitempty"`
+	Contribution     *int64        `json:"contribution,omitempty"`
 	Step             uint64        `json:"step"`
 	Kind             string        `json:"kind"`
 	ResultType       string        `json:"result_type,omitempty"`
@@ -147,17 +158,21 @@ type runtimeSequence struct {
 	declaration *Node
 }
 type cell struct {
-	integer  int64
-	scalar   bool
-	sequence *runtimeSequence
-	position *int
+	accumulator      *runtimeAccumulator
+	scalarSource     string
+	scalarActivation uint64
+	integer          int64
+	scalar           bool
+	sequence         *runtimeSequence
+	position         *int
 }
 type activation struct {
-	parent *activation
-	values map[string]cell
-	scope  string
-	id     uint64
-	owned  []*runtimeSequence
+	parent       *activation
+	values       map[string]cell
+	scope        string
+	id           uint64
+	owned        []*runtimeSequence
+	accumulators []*runtimeAccumulator
 }
 
 func (a *activation) lookup(id string) (cell, bool) {
@@ -183,14 +198,18 @@ const (
 	continuation flowKind = iota
 	booleanResult
 	sequenceResult
+	integerResult
 	targetedStop
 )
 
 type flow struct {
-	sequence *runtimeSequence
-	kind     flowKind
-	value    bool
-	target   *activation
+	integer          int64
+	scalarSource     string
+	scalarActivation uint64
+	sequence         *runtimeSequence
+	kind             flowKind
+	value            bool
+	target           *activation
 }
 type evaluator struct {
 	options   ExecutionOptions
@@ -288,6 +307,8 @@ func Execute(c *Composition, inputs map[string]RuntimeValue, options ExecutionOp
 	switch {
 	case result.kind == booleanResult && c.Body.Type == "boolean":
 		e.execution.Result = boolValue(result.value)
+	case result.kind == integerResult && c.Body.Type == "int64":
+		e.execution.Integer = intValue(result.integer)
 	case result.kind == sequenceResult && c.Body.Type == "sequence<int64>":
 		e.execution.Collection = &result.sequence.values
 	default:
@@ -309,15 +330,19 @@ func (e *evaluator) preflight(n *Node, path string) error {
 	unsupported := func(msg string) error { return e.fail("execution_unsupported", msg, n) }
 	switch n.Kind {
 	case "value_scope":
-		if n.ID == "" || n.Type != "sequence<int64>" || n.Rule == nil || n.Rule.Value != "copy_on_return" {
+		if n.ID == "" || n.Rule == nil || !((n.Type == "sequence<int64>" && n.Rule.Value == "copy_on_return") || (n.Type == "int64" && n.Rule.Value == "copy_value")) {
 			return unsupported("unsupported value scope")
+		}
+	case "create_accumulator", "checked_add_store", "integer_literal", "integer_value", "return_integer":
+		if err := e.preflightScalar(n); err != nil {
+			return err
 		}
 	case "return_value":
 		if n.Source == nil || n.Source.Type != "sequence<int64>" || n.Type != n.Source.Type || n.Rule == nil || n.Rule.Value != "copy_on_return" {
 			return unsupported("unsupported value return")
 		}
 	case "bind_result":
-		if n.Binder == nil || len(n.Items) != 2 || n.Binder.Type != "sequence<int64>" || n.Items[0].Type != n.Binder.Type || n.Items[1].Type != n.Type {
+		if n.Binder == nil || len(n.Items) != 2 || (n.Binder.Type != "sequence<int64>" && n.Binder.Type != "int64") || n.Items[0].Type != n.Binder.Type || n.Items[1].Type != n.Type {
 			return unsupported("incompatible result binding")
 		}
 	case "search":
@@ -374,7 +399,7 @@ func (e *evaluator) preflight(n *Node, path string) error {
 			return unsupported("stop needs target and result")
 		}
 	case "definition_instance":
-		if n.Instance == nil || len(n.Items) != 1 || n.Items[0].Type != n.Type || (n.Type != "boolean" && n.Type != "sequence<int64>") {
+		if n.Instance == nil || len(n.Items) != 1 || n.Items[0].Type != n.Type || (n.Type != "boolean" && n.Type != "sequence<int64>" && n.Type != "int64") {
 			return unsupported("definition instance requires one resolved body")
 		}
 	case "membership":
@@ -409,7 +434,12 @@ func (e *evaluator) scalar(ref *Reference, env *activation, n *Node) (TraceOpera
 	if !ok || !v.scalar {
 		return TraceOperand{}, e.fail("execution_state", "unbound integer reference: "+ref.ID, n)
 	}
-	operand := TraceOperand{Reference: ref.ID, Value: v.integer, Position: v.position}
+	operand := TraceOperand{Reference: ref.ID, Value: v.integer, Position: v.position, Source: v.scalarSource, SourceActivation: v.scalarActivation}
+	if v.accumulator != nil {
+		operand.Value = v.accumulator.value
+		operand.Source = v.accumulator.id
+		operand.SourceActivation = v.accumulator.activation
+	}
 	if v.sequence != nil {
 		operand.Source = v.sequence.id
 		operand.SourceActivation = v.sequence.activation
@@ -488,6 +518,8 @@ func (e *evaluator) eval(n *Node, env *activation) (flow, error) {
 	e.next++
 	id := e.next
 	switch n.Kind {
+	case "create_accumulator", "checked_add_store", "integer_literal", "integer_value", "return_integer":
+		return e.evalScalar(n, env, id)
 	case "value_scope":
 		frame := &activation{parent: env, values: map[string]cell{}, scope: n.ID, id: id}
 		defer e.release(frame, n)
@@ -495,6 +527,13 @@ func (e *evaluator) eval(n *Node, env *activation) (flow, error) {
 		out, err := e.evaluateItems(n.Items, frame)
 		if err != nil || out.kind == targetedStop {
 			return out, err
+		}
+		if n.Type == "int64" {
+			if out.kind != integerResult {
+				return flow{}, e.fail("execution_state", "value scope must return integer", n)
+			}
+			e.emit(n, id, TraceEvent{Kind: "integer_complete", ResultType: n.Type, Value: intValue(out.integer)})
+			return out, nil
 		}
 		if out.kind != sequenceResult {
 			return flow{}, e.fail("execution_state", "value scope must return sequence", n)
@@ -521,6 +560,14 @@ func (e *evaluator) eval(n *Node, env *activation) (flow, error) {
 		if err != nil || out.kind == targetedStop {
 			return out, err
 		}
+		if n.Binder.Type == "int64" {
+			if out.kind != integerResult {
+				return flow{}, e.fail("execution_state", "binding requires integer result", n)
+			}
+			frame := &activation{parent: env, values: map[string]cell{n.Binder.ID: {integer: out.integer, scalar: true, scalarSource: out.scalarSource, scalarActivation: out.scalarActivation}}, id: id}
+			e.emit(n, id, TraceEvent{Kind: "result_bind", Source: out.scalarSource, SourceActivation: out.scalarActivation, ResultType: "int64", Value: intValue(out.integer)})
+			return e.eval(n.Items[1], frame)
+		}
 		if out.kind != sequenceResult {
 			return flow{}, e.fail("execution_state", "binding requires sequence result", n)
 		}
@@ -542,6 +589,9 @@ func (e *evaluator) eval(n *Node, env *activation) (flow, error) {
 			event.Reason = "error"
 		} else if out.kind == booleanResult && n.Type == "boolean" {
 			event.Result = boolValue(out.value)
+		} else if out.kind == integerResult && n.Type == "int64" {
+			event.ResultType = n.Type
+			event.Value = intValue(out.integer)
 		} else if out.kind == sequenceResult && n.Type == "sequence<int64>" {
 			event.ResultType = n.Type
 			event.Length = position(len(out.sequence.values))
@@ -673,6 +723,11 @@ func (e *evaluator) eval(n *Node, env *activation) (flow, error) {
 // Only owned temporary stores are cleared. return_value copies contents before
 // this cleanup; borrowed inputs and escaped read-only result cells are not owned.
 func (e *evaluator) release(frame *activation, n *Node) {
+	for _, accumulator := range frame.accumulators {
+		delete(frame.values, accumulator.id)
+		e.emit(accumulator.declaration, accumulator.activation, TraceEvent{Kind: "accumulator_release", Source: accumulator.id, SourceActivation: accumulator.activation, Target: n.ID, TargetActivation: frame.id})
+	}
+	frame.accumulators = nil
 	for _, store := range frame.owned {
 		delete(frame.values, store.id)
 		store.values = nil

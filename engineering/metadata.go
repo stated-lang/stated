@@ -28,7 +28,14 @@ type Participant struct {
 	Name string `json:"name"`
 	Type string `json:"type"`
 }
+type Accumulation struct {
+	Initial      string `json:"initial"`
+	Contribution string `json:"contribution"`
+	Update       string `json:"update"`
+}
+
 type Term struct {
+	Accumulation *Accumulation `json:"accumulation,omitempty"`
 	ResultForms  []string      `json:"result_forms,omitempty"`
 	ID           string        `json:"id"`
 	Canonical    string        `json:"canonical"`
@@ -64,6 +71,8 @@ type Profile struct {
 // Frames seal the semantic operations and categories, not technical spellings.
 // The manifest supplies all admitted spellings; no executable callbacks exist.
 var frames = map[string]map[string][]Participant{
+	"aggregation":         {"accumulate_scalar": {{"source", "sequence<int64>"}, {"result", "int64"}}},
+	"inclusion":           {"include": {{"value", "int64"}}},
 	"sequence_concept":    {"produce": {{"source", "sequence<int64>"}, {"result", "sequence<int64>"}}, "parameterized_produce": {{"parameter", "int64"}, {"source", "sequence<int64>"}, {"result", "sequence<int64>"}}},
 	"integer_relation":    {"greater_than": {{"left", "int64"}, {"right", "int64"}, {"result", "boolean"}}},
 	"retention_reference": {"sequence": {{"store", "sequence<int64>"}}},
@@ -177,6 +186,13 @@ func validate(v Vocabulary, p Profile, c Context) error {
 		} else if t.Scope != "" {
 			return metadataError(path, "scope only belongs to a store reference")
 		}
+		if t.Category == "aggregation" {
+			if t.Accumulation == nil || t.Accumulation.Initial != "zero" || t.Accumulation.Update != "checked_int64_add" || (t.Accumulation.Contribution != "one" && t.Accumulation.Contribution != "current_value") {
+				return metadataError(path, "aggregation requires zero initialization, int64 one/current_value contribution, and checked addition")
+			}
+		} else if t.Accumulation != nil {
+			return metadataError(path, "accumulation only belongs to aggregation terms")
+		}
 		if t.Realization != nil && t.Category != "lookup" && t.Category != "sequence_concept" {
 			return metadataError(path, "only lookup and sequence concept terms select realizations")
 		}
@@ -231,7 +247,7 @@ func validate(v Vocabulary, p Profile, c Context) error {
 	required := []string{}
 	for category, ops := range frames {
 		// Collection vocabulary is opt-in; historical manifests remain valid.
-		if category == "integer_relation" || category == "sequence_concept" || category == "production" || category == "retention" || category == "absence" || category == "retention_reference" {
+		if category == "aggregation" || category == "inclusion" || category == "integer_relation" || category == "sequence_concept" || category == "production" || category == "retention" || category == "absence" || category == "retention_reference" {
 			continue
 		}
 		for op := range ops {
@@ -244,7 +260,7 @@ func validate(v Vocabulary, p Profile, c Context) error {
 			return metadataError("vocabulary", "missing category/operation "+key)
 		}
 	}
-	for _, family := range [][]string{{"comparison", "construction", "traversal"}, {"pair_match", "value_match", "value"}, {"absence", "integer_relation"}} {
+	for _, family := range [][]string{{"comparison", "construction", "traversal"}, {"pair_match", "value_match", "value"}, {"absence", "integer_relation"}, {"production", "aggregation"}} {
 		seen := []string{}
 		for _, category := range family {
 			for _, form := range forms[category] {

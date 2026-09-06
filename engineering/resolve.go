@@ -204,6 +204,9 @@ func (r *resolver) update(s *Store, v Reference, o Origin) *Node {
 	return n
 }
 func (r *resolver) resolve(d *rawDocument) error {
+	if d.aggregation != nil {
+		return r.resolveAggregation(d)
+	}
 	if d.production != nil {
 		return r.resolveProduction(d)
 	}
@@ -416,7 +419,7 @@ func (r *resolver) resolveProduction(d *rawDocument) error {
 		if e != nil {
 			return e
 		}
-		tr.Items = []*Node{r.conditionalRetention(test, insert, d.retention.origin)}
+		tr.Items = []*Node{r.conditionalActivity(test, insert, d.retention.origin)}
 	}
 
 	ret := &Node{Kind: "return_value", Type: s.Type, Source: &Reference{ID: s.ID, Type: s.Type, Origin: d.origin},
@@ -427,24 +430,24 @@ func (r *resolver) resolveProduction(d *rawDocument) error {
 }
 
 // consumeResult lowers the producer-consumer composition relationship. The
-// producer completes once before a fresh read-only binding is visible to consumer.
+// producer completes once before a fresh sequence or integer binding is visible.
 // Both definitions still go through instantiate and its signature/source checks.
 func (r *resolver) consumeResult(producer *Node, binder Binder, consumer *Node, use Origin) (*Node, error) {
-	if producer.Type != binder.Type || binder.Type != "sequence<int64>" {
-		return nil, &Diagnostic{Category: "definition_binding", Message: "returned value cannot satisfy read-only sequence participant", At: use}
+	if producer.Type != binder.Type || (binder.Type != "sequence<int64>" && binder.Type != "int64") {
+		return nil, &Diagnostic{Category: "definition_binding", Message: "returned value cannot satisfy typed result participant", At: use}
 	}
 	return &Node{Kind: "bind_result", Type: consumer.Type, Binder: &binder, Items: []*Node{producer, consumer}, Origins: []Origin{use}}, nil
 }
 
-// Every condition has retention polarity; insertion occurs only after success.
-func (r *resolver) conditionalRetention(test, insert *Node, origin Origin) *Node {
+// Every condition permits its single activity only after complete success.
+func (r *resolver) conditionalActivity(test, activity *Node, origin Origin) *Node {
 	branch := unit("branch", origin)
 	branch.Origins = append(branch.Origins, test.Origins...)
 	branch.Test = test
 	skip := unit("sequence", origin)
 	phase := r.defaultChoice("phase_order")
 	skip.Rule = &phase
-	branch.Then, branch.Else = insert, skip
+	branch.Then, branch.Else = activity, skip
 	return branch
 }
 
@@ -460,6 +463,9 @@ func (r *resolver) retentionCondition(c *rawCondition, value Reference, store *S
 			test = &Node{Kind: atom.term.Operation, Type: "boolean", Left: &value, Right: &right,
 				Rule: &Commitment{"exact_int64", vo(atom.term)}, Origins: []Origin{atom.origin, vo(atom.term)}}
 		} else {
+			if store == nil {
+				return nil, &Diagnostic{Category: "scope", Message: "absence requires a collected destination; scalar accumulation has none", Reference: atom.ref.text, At: atom.ref.origin}
+			}
 			membership, err := r.membership(value, store, atom)
 			if err != nil {
 				return nil, err
@@ -472,4 +478,38 @@ func (r *resolver) retentionCondition(c *rawCondition, value Reference, store *S
 		return items[0], nil
 	}
 	return &Node{Kind: "and", Type: "boolean", Items: items, Origins: []Origin{c.origin}}, nil
+}
+
+func (r *resolver) resolveAggregation(d *rawDocument) error {
+	a := d.activities[0]
+	src, err := r.participant(a.source, "sequence<int64>")
+	if err != nil {
+		return err
+	}
+	origin := vo(d.aggregation.term)
+	root := &Node{Kind: "value_scope", Type: "int64", ID: r.id("aggregation"), Rule: &Commitment{"copy_value", origin}, Origins: []Origin{d.origin, origin}}
+	r.out.Outcome = Outcome{Property: "accumulate_scalar", Participants: []Reference{src}, Origins: root.Origins}
+	accumulator := Binder{ID: r.id("accumulator"), Type: "int64", Origin: d.origin}
+	zero := int64(0)
+	create := &Node{Kind: "create_accumulator", Type: "unit", Binder: &accumulator, Target: root.ID, Integer: &zero, Origins: root.Origins}
+	ref := Reference{ID: accumulator.ID, Type: "int64", Origin: d.origin}
+	tr, value := r.traverse(src, a.origin, a.order)
+	contribution := &Node{Kind: "integer_value", Type: "int64", Source: &value, Origins: []Origin{d.origin, origin}}
+	if d.aggregation.term.Accumulation.Contribution == "one" {
+		one := int64(1)
+		contribution = &Node{Kind: "integer_literal", Type: "int64", Integer: &one, Origins: []Origin{d.origin, origin}}
+	}
+	update := &Node{Kind: "checked_add_store", Type: "unit", Source: &ref, Left: &value, Items: []*Node{contribution}, Rule: &Commitment{"checked_int64_add", origin}, Origins: []Origin{d.retention.origin, vo(d.retention.term), origin}}
+	tr.Items = []*Node{update}
+	if a.condition != nil {
+		test, err := r.retentionCondition(a.condition, value, nil)
+		if err != nil {
+			return err
+		}
+		tr.Items = []*Node{r.conditionalActivity(test, update, d.retention.origin)}
+	}
+	ret := &Node{Kind: "return_integer", Type: "int64", Source: &ref, Origins: root.Origins}
+	root.Items = []*Node{create, tr, ret}
+	r.out.Body, err = r.bindSequences(r.sequenceBindings, root)
+	return err
 }

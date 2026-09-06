@@ -82,8 +82,8 @@ func newDefinitionLibrary(v Vocabulary, p Profile) (*definitionLibrary, error) {
 		if _, exists := l.definitions[d.ID]; exists {
 			return nil, definitionError("definition", d.ID, "duplicate definition identity")
 		}
-		if d.Result != "boolean" && d.Result != "sequence<int64>" {
-			return nil, definitionError("definition_type", d.ID, "supported results are boolean and sequence<int64>")
+		if d.Result != "boolean" && d.Result != "sequence<int64>" && d.Result != "int64" {
+			return nil, definitionError("definition_type", d.ID, "supported results are boolean, int64, and sequence<int64>")
 		}
 		c := Context{}
 		for _, f := range d.Participants {

@@ -62,6 +62,7 @@ type Store struct {
 // Node is a closed tagged union constructed only by the resolver. See GRAMMAR.md
 // for each kind's field contract. References and binders carry resolved types.
 type Node struct {
+	Integer        *int64         `json:"integer,omitempty"`
 	Kind           string         `json:"kind"`
 	Type           string         `json:"type"`
 	ID             string         `json:"id,omitempty"`
