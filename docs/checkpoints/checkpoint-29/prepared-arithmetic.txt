@@ -1,0 +1,1 @@
+First compute the quotient of the initial value and the limit using checked division. Then collect the reference sequence values in encounter order into a fresh sequence. Retain every occurrence. Replace each retained value with the sum of that computed value and that value using checked addition before appending it.

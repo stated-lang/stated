@@ -12,6 +12,13 @@ func checkedInt64Add(a, b int64) (int64, bool) {
 	return a + b, true
 }
 
+func checkedInt64Subtract(a, b int64) (int64, bool) {
+	if (b > 0 && a < math.MinInt64+b) || (b < 0 && a > math.MaxInt64+b) {
+		return 0, false
+	}
+	return a - b, true
+}
+
 // Mutable accumulator storage is private to its owning value-scope activation.
 // It contains one complete int64 or pair value; pair components are never
 // independently mutable.
@@ -61,6 +68,14 @@ func (e *evaluator) preflightScalar(n *Node) error {
 		}
 	case "checked_add_value":
 		if n.Type != "int64" || len(n.Items) != 2 || n.Items[0] == nil || n.Items[0].Type != "int64" || n.Items[1] == nil || n.Items[1].Type != "int64" || n.Rule == nil || n.Rule.Value != "checked_int64_add" {
+			return bad()
+		}
+	case "checked_subtract_value":
+		if n.Type != "int64" || len(n.Items) != 2 || n.Items[0] == nil || n.Items[0].Type != "int64" || n.Items[1] == nil || n.Items[1].Type != "int64" || n.Rule == nil || n.Rule.Value != "checked_int64_subtract" {
+			return bad()
+		}
+	case "checked_divide_value":
+		if n.Type != "int64" || len(n.Items) != 2 || n.Items[0] == nil || n.Items[0].Type != "int64" || n.Items[1] == nil || n.Items[1].Type != "int64" || n.Rule == nil || n.Rule.Value != "checked_int64_divide_toward_zero" {
 			return bad()
 		}
 	case "indexed_read":
@@ -133,7 +148,7 @@ func (e *evaluator) evalScalar(n *Node, env *activation, id uint64) (flow, error
 		}
 		return flow{}, nil
 	case "integer_literal":
-		return flow{kind: integerResult, integer: *n.Integer}, nil
+		return flow{kind: integerResult, integer: *n.Integer, scalarReference: n.ID, scalarSource: n.ID, scalarActivation: id}, nil
 	case "integer_value", "return_integer":
 		operand, err := e.scalar(n.Source, env, n)
 		if err != nil {
@@ -166,7 +181,9 @@ func (e *evaluator) evalScalar(n *Node, env *activation, id uint64) (flow, error
 			return flow{}, e.fail("execution_state", "second pair component must return integer", n)
 		}
 		pair := Pair{First: first.integer, Second: second.integer}
-		e.emit(n, id, TraceEvent{Kind: "pair_construct", Pair: pairPointer(pair), ResultType: n.Type})
+		e.emit(n, id, TraceEvent{Kind: "pair_construct", Pair: pairPointer(pair), ResultType: n.Type,
+			Left:  &TraceOperand{Reference: first.scalarReference, Value: first.integer, Source: first.scalarSource, SourceActivation: first.scalarActivation},
+			Right: &TraceOperand{Reference: second.scalarReference, Value: second.integer, Source: second.scalarSource, SourceActivation: second.scalarActivation}})
 		return flow{kind: pairResult, pair: pair, scalarSource: n.ID, scalarActivation: id}, nil
 	case "first_component", "second_component":
 		operand, err := e.eval(n.Items[0], env)
@@ -202,6 +219,46 @@ func (e *evaluator) evalScalar(n *Node, env *activation, id uint64) (flow, error
 			return flow{}, e.fail("execution_overflow", "checked signed-int64 addition overflow", n)
 		}
 		e.emit(n, id, TraceEvent{Kind: "checked_addition", Left: &TraceOperand{Value: left.integer, Source: left.scalarSource, SourceActivation: left.scalarActivation}, Right: &TraceOperand{Value: right.integer, Source: right.scalarSource, SourceActivation: right.scalarActivation}, Value: intValue(result), ResultType: "int64"})
+		return flow{kind: integerResult, integer: result, scalarReference: n.ID, scalarSource: n.ID, scalarActivation: id}, nil
+	case "checked_subtract_value", "checked_divide_value":
+		left, err := e.eval(n.Items[0], env)
+		if err != nil {
+			return flow{}, err
+		}
+		if left.kind != integerResult {
+			return flow{}, e.fail("execution_state", "left checked-arithmetic operand must return integer", n)
+		}
+		right, err := e.eval(n.Items[1], env)
+		if err != nil {
+			return flow{}, err
+		}
+		if right.kind != integerResult {
+			return flow{}, e.fail("execution_state", "right checked-arithmetic operand must return integer", n)
+		}
+		// A distinct validation charge follows both completed operands. A budget may
+		// therefore interrupt before validation and successful event publication.
+		if err := e.charge(n); err != nil {
+			return flow{}, err
+		}
+		var result int64
+		kind := "checked_subtraction"
+		if n.Kind == "checked_subtract_value" {
+			var ok bool
+			result, ok = checkedInt64Subtract(left.integer, right.integer)
+			if !ok {
+				return flow{}, e.fail("execution_overflow", "checked signed-int64 subtraction overflow", n)
+			}
+		} else {
+			kind = "checked_division"
+			if right.integer == 0 {
+				return flow{}, e.fail("execution_division_by_zero", "checked signed-int64 division by zero", n)
+			}
+			if left.integer == math.MinInt64 && right.integer == -1 {
+				return flow{}, e.fail("execution_overflow", "checked signed-int64 division overflow", n)
+			}
+			result = left.integer / right.integer
+		}
+		e.emit(n, id, TraceEvent{Kind: kind, Left: &TraceOperand{Reference: left.scalarReference, Value: left.integer, Source: left.scalarSource, SourceActivation: left.scalarActivation}, Right: &TraceOperand{Reference: right.scalarReference, Value: right.integer, Source: right.scalarSource, SourceActivation: right.scalarActivation}, Value: intValue(result), ResultType: "int64"})
 		return flow{kind: integerResult, integer: result, scalarReference: n.ID, scalarSource: n.ID, scalarActivation: id}, nil
 	case "indexed_read":
 		positionResult, err := e.eval(n.Items[0], env)

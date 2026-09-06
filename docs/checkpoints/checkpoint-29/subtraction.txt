@@ -1,0 +1,1 @@
+Collect the reference sequence values in encounter order into a fresh sequence. Retain every occurrence. Replace each retained value with the difference of that value and the limit using checked subtraction before appending it.

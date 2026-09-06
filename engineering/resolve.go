@@ -846,7 +846,7 @@ func (r *resolver) resolveScalarExpressionWithState(x *rawScalar, current, state
 		return &Node{Kind: kind, Type: ref.Type, Source: &ref, Origins: []Origin{x.origin}}, nil
 	}
 	if x.literal != nil {
-		return &Node{Kind: "integer_literal", Type: "int64", Integer: x.literal, Origins: []Origin{x.origin}}, nil
+		return &Node{Kind: "integer_literal", Type: "int64", ID: r.id("integerLiteral"), Integer: x.literal, Origins: []Origin{x.origin}}, nil
 	}
 	if x.sequence != nil {
 		position, err := r.resolveScalarExpressionWithState(x.operand, current, state)
@@ -889,7 +889,7 @@ func (r *resolver) resolveScalarExpressionWithState(x *rawScalar, current, state
 		}
 		return &Node{Kind: x.project + "_component", Type: "int64", ID: r.id(x.project + "Component"), Items: []*Node{operand}, Origins: []Origin{x.origin}}, nil
 	}
-	if x.left != nil || x.right != nil {
+	if x.arithmetic != "" {
 		left, err := r.resolveScalarExpressionWithState(x.left, current, state)
 		if err != nil {
 			return nil, err
@@ -899,9 +899,15 @@ func (r *resolver) resolveScalarExpressionWithState(x *rawScalar, current, state
 			return nil, err
 		}
 		if left.Type != "int64" || right.Type != "int64" {
-			return nil, &Diagnostic{Category: "type", Message: "checked addition requires int64 operands", At: x.origin}
+			return nil, &Diagnostic{Category: "type", Message: "checked " + x.arithmetic + " requires int64 operands", At: x.origin}
 		}
-		return &Node{Kind: "checked_add_value", Type: "int64", ID: r.id("checkedAdd"), Items: []*Node{left, right}, Rule: &Commitment{"checked_int64_add", x.origin}, Origins: []Origin{x.origin}}, nil
+		kind, id, rule := "checked_add_value", "checkedAdd", "checked_int64_add"
+		if x.arithmetic == "subtraction" {
+			kind, id, rule = "checked_subtract_value", "checkedSubtract", "checked_int64_subtract"
+		} else if x.arithmetic == "division" {
+			kind, id, rule = "checked_divide_value", "checkedDivide", "checked_int64_divide_toward_zero"
+		}
+		return &Node{Kind: kind, Type: "int64", ID: r.id(id), Items: []*Node{left, right}, Rule: &Commitment{rule, x.origin}, Origins: []Origin{x.origin}}, nil
 	}
 	if x.concept != nil {
 		role, ok := unaryIntegerParticipant(x.concept.term)

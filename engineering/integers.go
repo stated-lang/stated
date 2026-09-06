@@ -4,17 +4,18 @@ package engineering
 // definition returns and integer collection transformations. Its only compound
 // value is pair<int64,int64>.
 type rawScalar struct {
-	origin   Origin
-	ref      *rawRef
-	sequence *rawRef
-	state    bool
-	literal  *int64
-	concept  *termUse
-	operand  *rawScalar
-	left     *rawScalar
-	right    *rawScalar
-	pair     bool
-	project  string
+	origin     Origin
+	ref        *rawRef
+	sequence   *rawRef
+	state      bool
+	literal    *int64
+	concept    *termUse
+	operand    *rawScalar
+	left       *rawScalar
+	right      *rawScalar
+	pair       bool
+	project    string
+	arithmetic string
 }
 
 func unaryIntegerParticipant(t Term) (string, bool) {
@@ -167,7 +168,21 @@ func (p *parser) scalarExpressionInScope(current, accumulated bool) *rawScalar {
 		p.need("and")
 		right := p.scalarExpressionInScope(current, accumulated)
 		p.need("using checked addition")
-		return &rawScalar{origin: p.span(start), left: left, right: right}
+		return &rawScalar{origin: p.span(start), left: left, right: right, arithmetic: "addition"}
+	}
+	if p.eat("the difference of") {
+		left := p.scalarExpressionInScope(current, accumulated)
+		p.need("and")
+		right := p.scalarExpressionInScope(current, accumulated)
+		p.need("using checked subtraction")
+		return &rawScalar{origin: p.span(start), left: left, right: right, arithmetic: "subtraction"}
+	}
+	if p.eat("the quotient of") {
+		left := p.scalarExpressionInScope(current, accumulated)
+		p.need("and")
+		right := p.scalarExpressionInScope(current, accumulated)
+		p.need("using checked division")
+		return &rawScalar{origin: p.span(start), left: left, right: right, arithmetic: "division"}
 	}
 	type choice struct {
 		ref     *rawRef

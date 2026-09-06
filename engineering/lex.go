@@ -234,6 +234,51 @@ func (p *parser) preparationExpression() rawPreparation {
 			}
 		}
 	}
+	// Probe the scalar interpretation independently of concept discovery. Before
+	// checkpoint 29, any concept-shaped prefix prevented scalar candidate
+	// collection, so a valid overlap was silently resolved by parser priority.
+	// Only complete preparation expressions (immediately followed by the authored
+	// sentence delimiter) participate in this cross-grammar ambiguity check.
+	if len(choices) > 0 && len(p.v.ScalarPreparationForms) > 0 {
+		probe := *p
+		probe.pos, probe.err = start, nil
+		scalar := probe.scalarExpression(false)
+		if probe.err == nil && probe.matches(".") {
+			conceptCandidates := []Candidate{}
+			for _, candidate := range choices {
+				q := *p
+				q.pos, q.err = candidate.end, nil
+				if candidate.term.Category == "integer_concept" {
+					q.sequenceRef(false)
+				} else {
+					if candidate.term.Operation == "parameterized_produce" {
+						q.scalarRef()
+						q.need("in")
+					}
+					q.sequenceRef(false)
+				}
+				if q.err == nil && q.matches(".") {
+					conceptCandidates = append(conceptCandidates, Candidate{ID: candidate.term.ID, Declaration: vo(candidate.term)})
+				}
+			}
+			if len(conceptCandidates) > 0 {
+				d := &Diagnostic{Category: "reference", Message: "preparation is ambiguous between scalar and concept interpretations", Reference: p.tokens[start].text, At: p.at(), Candidates: conceptCandidates}
+				switch {
+				case scalar.ref != nil && scalar.ref.prepared > 0:
+					prepared := p.preparations[scalar.ref.prepared-1]
+					d.Candidates = append(d.Candidates, Candidate{ID: prepared.diagnosticID, Declaration: prepared.resultOrigin})
+				case scalar.ref != nil && len(scalar.ref.ids) == 1:
+					d.Candidates = append(d.Candidates, Candidate{ID: scalar.ref.ids[0], Declaration: Origin{Kind: "context", Path: "inputs." + scalar.ref.ids[0]}})
+				case scalar.concept != nil:
+					d.Candidates = append(d.Candidates, Candidate{ID: scalar.concept.term.ID, Declaration: vo(scalar.concept.term)})
+				default:
+					d.Candidates = append(d.Candidates, Candidate{ID: "scalar-expression", Declaration: scalar.origin})
+				}
+				p.err = d
+				return rawPreparation{}
+			}
+		}
+	}
 	p.pos = start
 	if len(choices) == 0 {
 		p.pos = start
