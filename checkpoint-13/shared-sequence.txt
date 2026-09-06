@@ -1,0 +1,1 @@
+First compute the distinct values of the reference sequence. Then compute the number of values in those values. Then collect those values in encounter order into a fresh sequence. Retain each value only when it is greater than that number.

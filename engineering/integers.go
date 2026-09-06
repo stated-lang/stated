@@ -23,7 +23,7 @@ func (p *parser) scalarChoices(start int) []scalarChoice {
 		}
 	}
 	for i, prep := range p.preparations {
-		for _, form := range prep.expression.concept.term.ResultForms {
+		for _, form := range prep.resultForms {
 			p.pos = start
 			if p.eat(form) {
 				choices = append(choices, scalarChoice{rawRef{text: form, origin: p.span(start), prepared: i + 1}, p.pos})

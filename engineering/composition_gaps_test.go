@@ -5,7 +5,6 @@ import (
 	"math"
 	"os"
 	"reflect"
-	"strings"
 	"testing"
 )
 
@@ -148,10 +147,24 @@ func TestPreparedSequenceParameterAndDependencies(t *testing.T) {
 		t.Fatalf("order %v", enteredDefinitions(x))
 	}
 	var provenance uint64
+	comparisons := 0
+	var countResult TraceEvent
 	for _, event := range x.Trace {
-		if event.Kind == "greater_than" && strings.Contains(event.Node, "instance") {
+		if event.Kind == "result_bind" && event.SemanticID == countBinder {
+			countResult = event
+		}
+	}
+	if countResult.SourceActivation == 0 {
+		t.Fatal("missing count result binding provenance")
+	}
+	for _, event := range x.Trace {
+		if event.Kind == "greater_than" && event.Right != nil && event.Right.Reference == countBinder {
+			comparisons++
 			if event.Right.Reference != countBinder || event.Right.Value != 3 {
 				t.Fatalf("selection operand %#v", event.Right)
+			}
+			if event.Right.Source != countResult.Source || event.Right.SourceActivation != countResult.SourceActivation {
+				t.Fatalf("selection operand did not come from count producer: %#v, bind %#v", event.Right, countResult)
 			}
 			if provenance == 0 {
 				provenance = event.Right.SourceActivation
@@ -160,6 +173,9 @@ func TestPreparedSequenceParameterAndDependencies(t *testing.T) {
 				t.Fatal("selection did not reuse producer provenance")
 			}
 		}
+	}
+	if comparisons != 4 {
+		t.Fatalf("selection comparison count %d", comparisons)
 	}
 
 	dependent, _, _, _ := compileGap(t, "dependent")
@@ -310,26 +326,38 @@ func TestDependentPreparationDefinitionFreshening(t *testing.T) {
 			t.Fatalf("local identity shared across instances: %s", id)
 		}
 	}
-	for _, root := range []*Node{a, b} {
+	preparationDeclarations := func(root *Node) map[string]bool {
 		prepared := map[string]bool{}
-		visitNodes(root, func(n *Node) {
-			if n.Kind == "bind_result" && n.Binder != nil && strings.Contains(n.Binder.ID, "preparedInteger") {
-				prepared[n.Binder.ID] = true
-			}
-		})
+		// Preparations are the consecutive outer bind_result declarations. Identify
+		// declarations by tree role, never by generated-name spelling.
+		for n := root.Items[0]; n != nil && n.Kind == "bind_result"; n = n.Items[1] {
+			prepared[n.Binder.ID] = true
+		}
+		return prepared
+	}
+	aPrepared, bPrepared := preparationDeclarations(a), preparationDeclarations(b)
+	allPrepared := map[string]bool{}
+	for id := range aPrepared {
+		allPrepared[id] = true
+	}
+	for id := range bPrepared {
+		allPrepared[id] = true
+	}
+	for i, root := range []*Node{a, b} {
+		prepared := []map[string]bool{aPrepared, bPrepared}[i]
 		if len(prepared) != 2 {
 			t.Fatalf("prepared binders %#v", prepared)
 		}
 		visitNodes(root, func(n *Node) {
 			for _, ref := range []*Reference{n.Source, n.Left, n.Right} {
-				if ref != nil && strings.Contains(ref.ID, "preparedInteger") && !prepared[ref.ID] {
+				if ref != nil && allPrepared[ref.ID] && !prepared[ref.ID] {
 					t.Fatalf("cross-instance prepared capture %s", ref.ID)
 				}
 			}
 			if n.Instance != nil {
 				for _, binding := range n.Instance.Bindings {
 					ref := binding.Actual
-					if strings.Contains(ref.ID, "preparedInteger") && !prepared[ref.ID] {
+					if allPrepared[ref.ID] && !prepared[ref.ID] {
 						t.Fatalf("formal captured wrong prepared binder %s", ref.ID)
 					}
 				}

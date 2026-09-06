@@ -1,0 +1,1 @@
+First compute a copy of the reference sequence. Then determine whether the candidate belongs to that copy by searching that copy in encounter order for a value equal to the candidate. Stop at the first matching value.

@@ -23,6 +23,7 @@ func (p *parser) sequenceRef(group bool) rawRef {
 		concept *termUse
 	}
 	choices := []choice{}
+	preparedForms := map[string]bool{}
 	for _, in := range p.c.Inputs {
 		for _, form := range in.Forms {
 			p.pos = start
@@ -31,13 +32,15 @@ func (p *parser) sequenceRef(group bool) rawRef {
 			}
 		}
 	}
-	// A prepared scalar remains a lexical reference candidate in a sequence
+	// Every prepared result remains a lexical candidate in every declaration
 	// position. Type is diagnosed later and never used to break ambiguity.
 	for i, prep := range p.preparations {
-		for _, form := range prep.expression.concept.term.ResultForms {
+		for _, form := range prep.resultForms {
 			p.pos = start
 			if p.eat(form) {
 				choices = append(choices, choice{ref: rawRef{text: form, origin: p.span(start), prepared: i + 1}, end: p.pos})
+				key, _ := phraseKey(form)
+				preparedForms[key] = true
 			}
 		}
 	}
@@ -68,6 +71,12 @@ func (p *parser) sequenceRef(group bool) rawRef {
 				continue
 			}
 			key, _ := phraseKey(form)
+			// A visible preparation is already a concrete declaration for this
+			// phrase. The generic nested-expression result family is only relevant
+			// when no preparation declaration has claimed it.
+			if preparedForms[key] {
+				continue
+			}
 			if index, ok := refs[key]; ok {
 				choices[index].ref.expr.referenceTerms = append(choices[index].ref.expr.referenceTerms, term.ID)
 			} else {
@@ -78,7 +87,21 @@ func (p *parser) sequenceRef(group bool) rawRef {
 	}
 	p.pos = start
 	if len(choices) != 1 {
-		p.fail("reference", "sequence participant needs exactly one admitted input, concept, or result phrase", p.tokens[start].text, p.at())
+		d := &Diagnostic{Category: "reference", Message: "sequence participant needs exactly one admitted input, concept, or result phrase", Reference: p.tokens[start].text, At: p.at()}
+		for _, candidate := range choices {
+			switch {
+			case candidate.ref.prepared > 0:
+				prep := p.preparations[candidate.ref.prepared-1]
+				d.Candidates = append(d.Candidates, Candidate{ID: prep.diagnosticID, Declaration: prep.resultOrigin})
+			case len(candidate.ref.ids) == 1:
+				d.Candidates = append(d.Candidates, Candidate{ID: candidate.ref.ids[0], Declaration: Origin{Kind: "context", Path: "inputs." + candidate.ref.ids[0]}})
+			case candidate.concept != nil:
+				d.Candidates = append(d.Candidates, Candidate{ID: candidate.concept.term.ID, Declaration: vo(candidate.concept.term)})
+			}
+		}
+		if p.err == nil {
+			p.err = d
+		}
 		return rawRef{origin: p.at()}
 	}
 	c := choices[0]
@@ -122,7 +145,7 @@ func (r *resolver) participant(raw rawRef, want string) (Reference, error) {
 			return r.scalar(raw)
 		}
 		if raw.prepared > 0 {
-			return Reference{}, &Diagnostic{Category: "type", Message: "prepared integer result cannot supply " + want, Reference: raw.text, At: raw.origin}
+			return r.preparationReference(raw, want)
 		}
 		return r.input(raw, want)
 	}

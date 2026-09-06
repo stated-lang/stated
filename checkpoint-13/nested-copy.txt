@@ -1,0 +1,1 @@
+First compute a copy of the distinct values of the reference sequence. Then count that copy in encounter order. Include every occurrence.

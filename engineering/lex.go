@@ -109,10 +109,58 @@ type parser struct {
 }
 
 type rawPreparation struct {
-	expression   rawInteger
+	expression   rawRef
+	resultType   string
+	resultForms  []string
+	term         Term
 	origin       Origin
 	resultOrigin Origin
 	diagnosticID string
+}
+
+// preparationExpression admits the two existing value-producing concept
+// families without creating a second preparation grammar or scheduler.
+func (p *parser) preparationExpression() rawPreparation {
+	start := p.pos
+	type choice struct {
+		term Term
+		end  int
+	}
+	var choices []choice
+	for _, term := range p.v.Terms {
+		if term.Category != "integer_concept" && term.Category != "sequence_concept" {
+			continue
+		}
+		for _, form := range term.Forms {
+			p.pos = start
+			if p.eat(form) {
+				choices = append(choices, choice{term: term, end: p.pos})
+			}
+		}
+	}
+	p.pos = start
+	if len(choices) != 1 {
+		p.fail("reference", "preparation requires exactly one admitted integer or sequence concept expression", p.tokens[start].text, p.at())
+		return rawPreparation{}
+	}
+	selected := choices[0]
+	p.pos = selected.end
+	use := termUse{term: selected.term, origin: p.span(start)}
+	var ref rawRef
+	resultType := "sequence<int64>"
+	if selected.term.Category == "integer_concept" {
+		resultType = "int64"
+		ref = rawRef{text: selected.term.Canonical, integer: &rawInteger{concept: use, source: p.sequenceRef(false)}}
+	} else {
+		var parameter rawRef
+		if selected.term.Operation == "parameterized_produce" {
+			parameter = p.scalarRef()
+			p.need("in")
+		}
+		ref = rawRef{text: selected.term.Canonical, expr: &rawSequence{concept: &use, parameter: parameter, source: p.sequenceRef(false)}}
+	}
+	ref.origin = p.span(start)
+	return rawPreparation{expression: ref, resultType: resultType, resultForms: selected.term.ResultForms, term: selected.term, resultOrigin: ref.origin}
 }
 
 func (p *parser) at() Origin { s := p.tokens[p.pos].span; return Origin{Kind: "source", Span: &s} }
@@ -243,14 +291,10 @@ func parse(source string, v Vocabulary, c Context) (*rawDocument, error) {
 		} else {
 			p.need("Then compute")
 		}
-		ref := p.integerRef()
-		if ref.integer == nil {
-			p.fail("type", "preparation requires an integer concept expression", ref.text, ref.origin)
-			break
-		}
+		prep := p.preparationExpression()
 		p.need(".")
-		prep := rawPreparation{expression: *ref.integer, origin: p.span(start), resultOrigin: ref.origin,
-			diagnosticID: "preparation" + strconv.Itoa(len(p.preparations)+1) + ":" + ref.integer.concept.term.ID}
+		prep.origin = p.span(start)
+		prep.diagnosticID = "preparation" + strconv.Itoa(len(p.preparations)+1) + ":" + prep.term.ID
 		p.preparations = append(p.preparations, prep)
 	}
 	if len(p.preparations) > 0 {
@@ -457,7 +501,7 @@ func (p *parser) production(u *termUse, start int) (*rawDocument, error) {
 	a := &rawActivity{kind: "produce", term: u.term}
 	a.source = p.sequenceRef(false)
 	// A concept phrase already denotes values; bare input production keeps its noun.
-	p.term("values", a.source.expr == nil)
+	p.term("values", a.source.expr == nil && a.source.prepared == 0)
 	a.order = p.order()
 	p.need("into a fresh")
 	a.storage = p.term("storage", true)
@@ -521,7 +565,7 @@ func (p *parser) aggregation(u *termUse, start int) (*rawDocument, error) {
 	d := &rawDocument{aggregation: u, outcome: u.term}
 	a := &rawActivity{kind: "aggregate", term: u.term}
 	a.source = p.sequenceRef(false)
-	p.term("values", a.source.expr == nil)
+	p.term("values", a.source.expr == nil && a.source.prepared == 0)
 	a.order = p.order()
 	a.origin = p.span(start)
 	d.origin = a.origin

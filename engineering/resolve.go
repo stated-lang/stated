@@ -17,10 +17,11 @@ type resolver struct {
 }
 
 type resolvedPreparation struct {
-	producer  *Node
-	binder    Binder
-	reference Reference
-	origin    Origin
+	producer     *Node
+	binder       Binder
+	reference    Reference
+	origin       Origin
+	diagnosticID string
 }
 
 func Compile(source string, context Context, vocabulary Vocabulary, profile Profile) (*Composition, error) {
@@ -85,14 +86,22 @@ func (r *resolver) input(ref rawRef, want string) (Reference, error) {
 // integer expressions remain a separate, placement-sensitive lowering path.
 func (r *resolver) scalar(ref rawRef) (Reference, error) {
 	if ref.prepared > 0 {
-		if ref.prepared > len(r.prepared) {
-			return Reference{}, &Diagnostic{Category: "scope", Message: "prepared integer result is not visible", Reference: ref.text, At: ref.origin}
-		}
-		resolved := r.prepared[ref.prepared-1].reference
-		resolved.Origin = ref.origin
-		return resolved, nil
+		return r.preparationReference(ref, "int64")
 	}
 	return r.input(ref, "int64")
+}
+
+func (r *resolver) preparationReference(ref rawRef, want string) (Reference, error) {
+	if ref.prepared <= 0 || ref.prepared > len(r.prepared) {
+		return Reference{}, &Diagnostic{Category: "scope", Message: "prepared result is not visible", Reference: ref.text, At: ref.origin}
+	}
+	resolved := r.prepared[ref.prepared-1].reference
+	if resolved.Type != want {
+		return Reference{}, &Diagnostic{Category: "type", Message: "prepared " + resolved.Type + " result cannot supply " + want, Reference: ref.text, At: ref.origin,
+			Candidates: []Candidate{{ID: r.prepared[ref.prepared-1].diagnosticID, Declaration: r.prepared[ref.prepared-1].binder.Origin}}}
+	}
+	resolved.Origin = ref.origin
+	return resolved, nil
 }
 func unit(kind string, origin Origin) *Node {
 	return &Node{Kind: kind, Type: "unit", Origins: []Origin{origin}}
@@ -547,7 +556,7 @@ func (r *resolver) resolveAggregation(d *rawDocument) error {
 	return r.enclosePreparations(d)
 }
 
-// enclosePreparations resolves ordinary integer definitions and folds their
+// enclosePreparations folds typed preparation definitions and
 // result bindings around the unchanged final computation in reverse, yielding
 // written-order eager execution at runtime.
 func (r *resolver) enclosePreparations(d *rawDocument) error {
@@ -573,25 +582,41 @@ func (r *resolver) resolvePreparations(d *rawDocument) error {
 	for _, prep := range d.preparations {
 		outer := r.sequenceBindings
 		r.sequenceBindings = nil
-		source, err := r.participant(prep.expression.source, "sequence<int64>")
+		var expressionSource rawRef
+		var parameter rawRef
+		if prep.expression.integer != nil {
+			expressionSource = prep.expression.integer.source
+		} else {
+			expressionSource = prep.expression.expr.source
+			parameter = prep.expression.expr.parameter
+		}
+		source, err := r.participant(expressionSource, "sequence<int64>")
 		if err != nil {
 			r.sequenceBindings = outer
 			return err
 		}
-		producer, err := r.instantiate(*prep.expression.concept.term.Realization, map[string]Reference{"source": source}, prep.expression.concept.origin)
+		actuals := map[string]Reference{"source": source}
+		if prep.term.Operation == "parameterized_produce" {
+			actuals["parameter"], err = r.scalar(parameter)
+			if err != nil {
+				r.sequenceBindings = outer
+				return err
+			}
+		}
+		producer, err := r.instantiate(*prep.term.Realization, actuals, prep.resultOrigin)
 		if err != nil {
 			r.sequenceBindings = outer
 			return err
 		}
-		producer.Origins = append(producer.Origins, vo(prep.expression.concept.term))
+		producer.Origins = append(producer.Origins, vo(prep.term))
 		producer, err = r.bindSequences(r.sequenceBindings, producer)
 		r.sequenceBindings = outer
 		if err != nil {
 			return err
 		}
-		binder := Binder{ID: r.id("preparedInteger"), Type: "int64", Origin: prep.resultOrigin}
-		ref := Reference{ID: binder.ID, Type: "int64", Origin: prep.resultOrigin, Via: []Origin{vo(prep.expression.concept.term)}}
-		r.prepared = append(r.prepared, resolvedPreparation{producer: producer, binder: binder, reference: ref, origin: prep.origin})
+		binder := Binder{ID: r.id("preparedResult"), Type: prep.resultType, Origin: prep.resultOrigin}
+		ref := Reference{ID: binder.ID, Type: prep.resultType, Origin: prep.resultOrigin, Via: []Origin{vo(prep.term)}}
+		r.prepared = append(r.prepared, resolvedPreparation{producer: producer, binder: binder, reference: ref, origin: prep.origin, diagnosticID: prep.diagnosticID})
 	}
 	return nil
 }

@@ -1,0 +1,1 @@
+First compute a copy of the reference sequence. Then compute the sum of values in that copy. Then collect the input values in encounter order into a fresh sequence. Retain every occurrence.

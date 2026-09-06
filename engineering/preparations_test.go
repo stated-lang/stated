@@ -239,7 +239,6 @@ func TestPreparationReferenceRejections(t *testing.T) {
 		{"missing expression", "First compute. Then collect the input values in encounter order into a fresh sequence. Retain every occurrence.", "reference"},
 		{"missing final", "First compute the number of values in the reference sequence.", "syntax"},
 		{"malformed", "First compute the number of values in the reference sequence. Collect the input values in encounter order into a fresh sequence. Retain every occurrence.", "syntax"},
-		{"sequence producer", "First compute the distinct values of the reference sequence. Then collect the input values in encounter order into a fresh sequence. Retain every occurrence.", "reference"},
 		{"boolean producer", "First compute true. Then collect the input values in encounter order into a fresh sequence. Retain every occurrence.", "reference"},
 		{"nested intermediate", "First compute the number of values in the distinct values of the reference sequence. Then collect the input values in encounter order into a fresh sequence. Retain each value only when it is greater than those values.", "reference"},
 	}
