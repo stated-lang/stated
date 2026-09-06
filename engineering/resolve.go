@@ -80,6 +80,20 @@ func (r *resolver) input(ref rawRef, want string) (Reference, error) {
 	}
 	return Reference{}, &Diagnostic{Category: "reference", Message: "unknown input", Reference: ref.text, At: ref.origin}
 }
+
+// scalar is the single resolver for declared int64 references. Computed
+// integer expressions remain a separate, placement-sensitive lowering path.
+func (r *resolver) scalar(ref rawRef) (Reference, error) {
+	if ref.prepared > 0 {
+		if ref.prepared > len(r.prepared) {
+			return Reference{}, &Diagnostic{Category: "scope", Message: "prepared integer result is not visible", Reference: ref.text, At: ref.origin}
+		}
+		resolved := r.prepared[ref.prepared-1].reference
+		resolved.Origin = ref.origin
+		return resolved, nil
+	}
+	return r.input(ref, "int64")
+}
 func unit(kind string, origin Origin) *Node {
 	return &Node{Kind: kind, Type: "unit", Origins: []Origin{origin}}
 }
@@ -224,7 +238,7 @@ func (r *resolver) resolve(d *rawDocument) error {
 	r.out.Outcome = Outcome{Property: d.outcome.Operation, Origins: []Origin{d.origin, vo(d.outcome)}}
 	flat := []rawRef{}
 	for _, ref := range d.inputs {
-		if ref.expr != nil {
+		if ref.expr != nil || ref.prepared > 0 {
 			flat = append(flat, ref)
 			continue
 		}
@@ -348,7 +362,7 @@ func (r *resolver) resolve(d *rawDocument) error {
 				return &Diagnostic{Category: "participant", Message: "matching value requires a declared test", At: *a.stop}
 			}
 			if a.test.kind == "equality" {
-				right, e := r.input(a.test.ref, "int64")
+				right, e := r.scalar(a.test.ref)
 				if e != nil {
 					return e
 				}
@@ -402,7 +416,10 @@ func (r *resolver) resolve(d *rawDocument) error {
 	}
 	var err error
 	r.out.Body, err = r.bindSequences(outcomeBindings, root)
-	return err
+	if err != nil {
+		return err
+	}
+	return r.enclosePreparations(d)
 }
 
 func (r *resolver) resolveProduction(d *rawDocument) error {

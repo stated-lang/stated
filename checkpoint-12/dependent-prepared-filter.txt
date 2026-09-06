@@ -1,0 +1,1 @@
+First compute the number of values in the nested reference. Then compute the sum of values in the values above that number in the nested input. Then collect the nested input values in encounter order into a fresh sequence. Retain each value only when it is greater than that sum.

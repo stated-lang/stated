@@ -1,6 +1,9 @@
 package engineering
 
-import "strings"
+import (
+	"strconv"
+	"strings"
+)
 
 type token struct {
 	text string
@@ -109,6 +112,7 @@ type rawPreparation struct {
 	expression   rawInteger
 	origin       Origin
 	resultOrigin Origin
+	diagnosticID string
 }
 
 func (p *parser) at() Origin { s := p.tokens[p.pos].span; return Origin{Kind: "source", Span: &s} }
@@ -245,7 +249,8 @@ func parse(source string, v Vocabulary, c Context) (*rawDocument, error) {
 			break
 		}
 		p.need(".")
-		prep := rawPreparation{expression: *ref.integer, origin: p.span(start), resultOrigin: ref.origin}
+		prep := rawPreparation{expression: *ref.integer, origin: p.span(start), resultOrigin: ref.origin,
+			diagnosticID: "preparation" + strconv.Itoa(len(p.preparations)+1) + ":" + ref.integer.concept.term.ID}
 		p.preparations = append(p.preparations, prep)
 	}
 	if len(p.preparations) > 0 {
@@ -265,8 +270,6 @@ func parse(source string, v Vocabulary, c Context) (*rawDocument, error) {
 			d.preparations = p.preparations
 		}
 		return d, e
-	} else if len(p.preparations) > 0 {
-		p.fail("syntax", "expected collection production or scalar aggregation after preparation", p.tokens[p.pos].text, p.at())
 	} else if p.eat("Check for") {
 		t := p.term("outcome_unary", true)
 		if t != nil {
@@ -376,7 +379,7 @@ func (p *parser) activity() *rawActivity {
 				p.need("a")
 				p.term("value", true)
 				t := p.term("equality_relation", true)
-				r := p.ref(false)
+				r := p.scalarRef()
 				if t != nil {
 					a.test = &rawTest{kind: "equality", term: t.term, origin: t.origin, ref: r}
 				}

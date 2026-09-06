@@ -31,6 +31,16 @@ func (p *parser) sequenceRef(group bool) rawRef {
 			}
 		}
 	}
+	// A prepared scalar remains a lexical reference candidate in a sequence
+	// position. Type is diagnosed later and never used to break ambiguity.
+	for i, prep := range p.preparations {
+		for _, form := range prep.expression.concept.term.ResultForms {
+			p.pos = start
+			if p.eat(form) {
+				choices = append(choices, choice{ref: rawRef{text: form, origin: p.span(start), prepared: i + 1}, end: p.pos})
+			}
+		}
+	}
 	if group {
 		for _, g := range p.c.Groups {
 			p.pos = start
@@ -74,11 +84,23 @@ func (p *parser) sequenceRef(group bool) rawRef {
 	c := choices[0]
 	p.pos = c.end
 	if c.concept == nil {
+		// A context form may already contain its sequence noun ("the reference
+		// sequence") or leave it to the surrounding prose ("the input values").
+		// Admit an explicit trailing noun only for a declared sequence input.
+		if c.ref.prepared == 0 && len(c.ref.ids) == 1 && p.matches("sequence") {
+			for _, in := range p.c.Inputs {
+				if in.ID == c.ref.ids[0] && in.Type == "sequence<int64>" {
+					p.eat("sequence")
+					c.ref.origin = p.span(start)
+					break
+				}
+			}
+		}
 		return c.ref
 	}
 	var parameter rawRef
 	if c.concept.term.Operation == "parameterized_produce" {
-		parameter = p.ref(false)
+		parameter = p.scalarRef()
 		p.need("in")
 	}
 	source := p.sequenceRef(false)
@@ -96,6 +118,12 @@ type visibleSequence struct {
 
 func (r *resolver) participant(raw rawRef, want string) (Reference, error) {
 	if raw.expr == nil {
+		if want == "int64" {
+			return r.scalar(raw)
+		}
+		if raw.prepared > 0 {
+			return Reference{}, &Diagnostic{Category: "type", Message: "prepared integer result cannot supply " + want, Reference: raw.text, At: raw.origin}
+		}
 		return r.input(raw, want)
 	}
 	if want != "sequence<int64>" {
@@ -126,7 +154,7 @@ func (r *resolver) participant(raw rawRef, want string) (Reference, error) {
 	}
 	actuals := map[string]Reference{}
 	if x.concept.term.Operation == "parameterized_produce" {
-		parameter, err := r.input(x.parameter, "int64")
+		parameter, err := r.scalar(x.parameter)
 		if err != nil {
 			return Reference{}, err
 		}

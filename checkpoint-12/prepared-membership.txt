@@ -1,0 +1,1 @@
+First compute the number of values in the reference sequence. Then determine whether that number belongs to the input sequence by searching the input sequence in encounter order for a value equal to that number. Stop at the first matching value.
