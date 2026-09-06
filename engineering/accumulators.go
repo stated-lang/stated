@@ -1,6 +1,9 @@
 package engineering
 
-import "math"
+import (
+	"fmt"
+	"math"
+)
 
 func checkedInt64Add(a, b int64) (int64, bool) {
 	if (b > 0 && a > math.MaxInt64-b) || (b < 0 && a < math.MinInt64-b) {
@@ -58,6 +61,10 @@ func (e *evaluator) preflightScalar(n *Node) error {
 		}
 	case "checked_add_value":
 		if n.Type != "int64" || len(n.Items) != 2 || n.Items[0] == nil || n.Items[0].Type != "int64" || n.Items[1] == nil || n.Items[1].Type != "int64" || n.Rule == nil || n.Rule.Value != "checked_int64_add" {
+			return bad()
+		}
+	case "indexed_read":
+		if n.Type != "int64" || n.ID == "" || n.Source == nil || n.Source.Type != "sequence<int64>" || len(n.Items) != 1 || n.Items[0] == nil || n.Items[0].Type != "int64" || n.Rule == nil || n.Rule.Value != "zero_based_checked_read" {
 			return bad()
 		}
 	}
@@ -135,7 +142,7 @@ func (e *evaluator) evalScalar(n *Node, env *activation, id uint64) (flow, error
 		if n.Kind == "return_integer" {
 			e.emit(n, id, TraceEvent{Kind: "integer_return", Source: operand.Source, SourceActivation: operand.SourceActivation, Value: intValue(operand.Value), ResultType: "int64"})
 		}
-		return flow{kind: integerResult, integer: operand.Value, scalarSource: operand.Source, scalarActivation: operand.SourceActivation}, nil
+		return flow{kind: integerResult, integer: operand.Value, scalarReference: operand.Reference, scalarSource: operand.Source, scalarActivation: operand.SourceActivation, scalarPosition: operand.Position}, nil
 	case "return_pair":
 		value, source, activation, err := e.pair(n.Source, env, n)
 		if err != nil {
@@ -174,7 +181,7 @@ func (e *evaluator) evalScalar(n *Node, env *activation, id uint64) (flow, error
 			value = operand.pair.Second
 		}
 		e.emit(n, id, TraceEvent{Kind: n.Kind, Source: operand.scalarSource, SourceActivation: operand.scalarActivation, Value: intValue(value), Pair: pairPointer(operand.pair), ResultType: "int64"})
-		return flow{kind: integerResult, integer: value, scalarSource: n.ID, scalarActivation: id}, nil
+		return flow{kind: integerResult, integer: value, scalarReference: n.ID, scalarSource: n.ID, scalarActivation: id}, nil
 	case "checked_add_value":
 		left, err := e.eval(n.Items[0], env)
 		if err != nil {
@@ -195,7 +202,34 @@ func (e *evaluator) evalScalar(n *Node, env *activation, id uint64) (flow, error
 			return flow{}, e.fail("execution_overflow", "checked signed-int64 addition overflow", n)
 		}
 		e.emit(n, id, TraceEvent{Kind: "checked_addition", Left: &TraceOperand{Value: left.integer, Source: left.scalarSource, SourceActivation: left.scalarActivation}, Right: &TraceOperand{Value: right.integer, Source: right.scalarSource, SourceActivation: right.scalarActivation}, Value: intValue(result), ResultType: "int64"})
-		return flow{kind: integerResult, integer: result, scalarSource: n.ID, scalarActivation: id}, nil
+		return flow{kind: integerResult, integer: result, scalarReference: n.ID, scalarSource: n.ID, scalarActivation: id}, nil
+	case "indexed_read":
+		positionResult, err := e.eval(n.Items[0], env)
+		if err != nil {
+			return flow{}, err
+		}
+		if positionResult.kind != integerResult {
+			return flow{}, e.fail("execution_state", "indexed-read position must return integer", n)
+		}
+		// The scalar node's ordinary charge covers position-expression entry. This
+		// second charge is the foundational random access itself, giving budgets a
+		// boundary after the position has completed and before source access.
+		if err := e.charge(n); err != nil {
+			return flow{}, err
+		}
+		source, err := e.source(n.Source, env, n)
+		if err != nil {
+			return flow{}, err
+		}
+		attempted := positionResult.integer
+		if attempted < 0 || attempted >= int64(len(source.values)) {
+			return flow{}, e.fail("execution_bounds", fmt.Sprintf("indexed-read position %d is outside sequence length %d", attempted, len(source.values)), n)
+		}
+		index := int(attempted)
+		value := source.values[index]
+		operand := TraceOperand{Reference: positionResult.scalarReference, Value: attempted, Source: positionResult.scalarSource, SourceActivation: positionResult.scalarActivation, Position: positionResult.scalarPosition}
+		e.emit(n, id, TraceEvent{Kind: "indexed_read", Source: source.id, SourceActivation: source.activation, Position: position(index), Length: position(len(source.values)), Value: intValue(value), Left: &operand, ResultType: "int64"})
+		return flow{kind: integerResult, integer: value, scalarReference: n.ID, scalarSource: n.ID, scalarActivation: id}, nil
 	case "checked_add_store":
 		prior, ok := env.lookup(n.Source.ID)
 		if !ok || prior.accumulator == nil {

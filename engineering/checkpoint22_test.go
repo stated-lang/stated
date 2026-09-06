@@ -4,6 +4,7 @@ import (
 	"errors"
 	"math"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -478,16 +479,19 @@ func TestCheckpoint22ControlTargetsMetadataAndRename(t *testing.T) {
 	})
 	x, err := Execute(&broken, inputs22(1, Pair{}, 5), ExecutionOptions{StepBudget: DefaultStepBudget, Trace: true})
 	var d *Diagnostic
-	if !errors.As(err, &d) || d.Category != "execution_unsupported" || x.Steps != 0 {
+	if !errors.As(err, &d) || d.Category != "execution_unsupported" || d.Message != "iteration exit target is not an enclosing iteration" || x.Steps != 0 {
 		t.Fatalf("missing target = %v/%d", err, x.Steps)
 	}
 	siblingExit := &Node{Kind: "exit_iteration", Type: "unit", Target: "sibling", Origins: []Origin{{Kind: "test"}}}
+	orderedUnit := func() *Node {
+		return &Node{Kind: "sequence", Type: "unit", Rule: &Commitment{"complete_before_next", Origin{Kind: "test"}}, Origins: []Origin{{Kind: "test"}}}
+	}
 	siblingGraph := &Node{Kind: "sequence", Type: "unit", Rule: &Commitment{"complete_before_next", Origin{Kind: "test"}}, Origins: []Origin{{Kind: "test"}}, Items: []*Node{
-		{Kind: "repeat", Type: "unit", ID: "first", Rule: &Commitment{"post_update_targeted_exit", Origin{Kind: "test"}}, Origins: []Origin{{Kind: "test"}}, Items: []*Node{siblingExit}},
-		{Kind: "repeat", Type: "unit", ID: "sibling", Rule: &Commitment{"post_update_targeted_exit", Origin{Kind: "test"}}, Origins: []Origin{{Kind: "test"}}},
+		{Kind: "repeat", Type: "unit", ID: "first", Rule: &Commitment{"post_update_targeted_exit", Origin{Kind: "test"}}, Origins: []Origin{{Kind: "test"}}, Items: []*Node{orderedUnit(), siblingExit}},
+		{Kind: "repeat", Type: "unit", ID: "sibling", Rule: &Commitment{"post_update_targeted_exit", Origin{Kind: "test"}}, Origins: []Origin{{Kind: "test"}}, Items: []*Node{orderedUnit(), orderedUnit()}},
 	}}
 	x, err = Execute(&Composition{Body: siblingGraph}, map[string]RuntimeValue{}, ExecutionOptions{StepBudget: 10, Trace: true})
-	if !errors.As(err, &d) || d.Category != "execution_unsupported" || x.Steps != 0 {
+	if !errors.As(err, &d) || d.Category != "execution_unsupported" || !strings.Contains(d.Message, "iteration exit target is not an enclosing iteration") || x.Steps != 0 {
 		t.Fatalf("sibling target = %v/%d", err, x.Steps)
 	}
 
@@ -502,12 +506,12 @@ func TestCheckpoint22ControlTargetsMetadataAndRename(t *testing.T) {
 	marked := false
 	visitNodes(caller.Body, func(n *Node) {
 		if !marked && n.Kind == "definition_instance" {
-			n.Items[0] = &Node{Kind: "exit_iteration", Type: "unit", Target: repeatID, Origins: []Origin{{Kind: "test"}}}
+			n.Items[0].Items = append([]*Node{{Kind: "exit_iteration", Type: "unit", Target: repeatID, Origins: []Origin{{Kind: "test"}}}}, n.Items[0].Items...)
 			marked = true
 		}
 	})
 	x, err = Execute(&caller, inputs22(1, Pair{}, 5), ExecutionOptions{StepBudget: DefaultStepBudget, Trace: true})
-	if !marked || !errors.As(err, &d) || d.Category != "execution_unsupported" || x.Steps != 0 {
+	if !marked || !errors.As(err, &d) || d.Category != "execution_unsupported" || !strings.Contains(d.Message, "iteration exit target is not an enclosing iteration") || x.Steps != 0 {
 		t.Fatalf("caller target = %v/%d", err, x.Steps)
 	}
 

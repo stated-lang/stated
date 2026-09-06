@@ -243,8 +243,10 @@ const (
 type flow struct {
 	integer          int64
 	pair             Pair
+	scalarReference  string
 	scalarSource     string
 	scalarActivation uint64
+	scalarPosition   *int
 	sequence         *runtimeSequence
 	kind             flowKind
 	value            bool
@@ -434,7 +436,7 @@ func (e *evaluator) preflight(n *Node, path string) error {
 		if n.ID == "" || n.Rule == nil || !((n.Type == "sequence<int64>" && n.Rule.Value == "copy_on_return") || ((n.Type == "int64" || n.Type == "pair<int64,int64>") && n.Rule.Value == "copy_value")) {
 			return unsupported("unsupported value scope")
 		}
-	case "create_accumulator", "replace_accumulator", "checked_add_store", "checked_add_value", "integer_literal", "integer_value", "return_integer", "return_pair", "construct_pair", "first_component", "second_component":
+	case "create_accumulator", "replace_accumulator", "checked_add_store", "checked_add_value", "indexed_read", "integer_literal", "integer_value", "return_integer", "return_pair", "construct_pair", "first_component", "second_component":
 		if err := e.preflightScalar(n); err != nil {
 			return err
 		}
@@ -647,7 +649,7 @@ func (e *evaluator) eval(n *Node, env *activation) (flow, error) {
 	e.next++
 	id := e.next
 	switch n.Kind {
-	case "create_accumulator", "replace_accumulator", "checked_add_store", "checked_add_value", "integer_literal", "integer_value", "return_integer", "return_pair", "construct_pair", "first_component", "second_component":
+	case "create_accumulator", "replace_accumulator", "checked_add_store", "checked_add_value", "indexed_read", "integer_literal", "integer_value", "return_integer", "return_pair", "construct_pair", "first_component", "second_component":
 		return e.evalScalar(n, env, id)
 	case "value_scope":
 		frame := &activation{parent: env, values: map[string]cell{}, scope: n.ID, id: id}
@@ -700,7 +702,7 @@ func (e *evaluator) eval(n *Node, env *activation) (flow, error) {
 			if out.kind != integerResult {
 				return flow{}, e.fail("execution_state", "binding requires integer result", n)
 			}
-			frame := &activation{parent: env, values: map[string]cell{n.Binder.ID: {integer: out.integer, scalar: true, scalarSource: out.scalarSource, scalarActivation: out.scalarActivation}}, id: id}
+			frame := &activation{parent: env, values: map[string]cell{n.Binder.ID: {integer: out.integer, scalar: true, scalarSource: out.scalarSource, scalarActivation: out.scalarActivation, position: out.scalarPosition}}, id: id}
 			e.emit(n, id, TraceEvent{Kind: "result_bind", Source: out.scalarSource, SourceActivation: out.scalarActivation, ResultType: "int64", Value: intValue(out.integer)})
 			return e.eval(n.Items[1], frame)
 		}

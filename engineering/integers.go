@@ -4,16 +4,17 @@ package engineering
 // definition returns and integer collection transformations. Its only compound
 // value is pair<int64,int64>.
 type rawScalar struct {
-	origin  Origin
-	ref     *rawRef
-	state   bool
-	literal *int64
-	concept *termUse
-	operand *rawScalar
-	left    *rawScalar
-	right   *rawScalar
-	pair    bool
-	project string
+	origin   Origin
+	ref      *rawRef
+	sequence *rawRef
+	state    bool
+	literal  *int64
+	concept  *termUse
+	operand  *rawScalar
+	left     *rawScalar
+	right    *rawScalar
+	pair     bool
+	project  string
 }
 
 func unaryIntegerParticipant(t Term) (string, bool) {
@@ -95,7 +96,7 @@ func (p *parser) accumulationObservation() *rawScalar {
 }
 
 func (p *parser) accumulationObservationStart() bool {
-	if p.matches("the") || p.matches("one") || len(p.scalarChoices(p.pos)) != 0 {
+	if p.matches("the value at position") || p.matches("the") || p.matches("one") || len(p.scalarChoices(p.pos)) != 0 {
 		return true
 	}
 	start := p.pos
@@ -116,6 +117,12 @@ func (p *parser) accumulationObservationStart() bool {
 
 func (p *parser) scalarExpressionInScope(current, accumulated bool) *rawScalar {
 	start := p.pos
+	if p.eat("the value at position") {
+		position := p.scalarExpressionInScope(current, accumulated)
+		p.need("in")
+		sequence := p.sequenceRef(false)
+		return &rawScalar{origin: p.span(start), operand: position, sequence: &sequence}
+	}
 	if p.eat("the pair consisting of") {
 		first := p.scalarExpressionInScope(current, accumulated)
 		p.need("and")

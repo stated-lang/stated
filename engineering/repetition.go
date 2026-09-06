@@ -40,19 +40,9 @@ func (r *resolver) resolveRepetition(d *rawDocument) error {
 
 	acc := Binder{ID: r.id("accumulator"), Type: stateType, Origin: a.initial.origin}
 	accRef := Reference{ID: acc.ID, Type: stateType, Origin: a.initial.origin}
-	observe := func(x *rawScalar, position string) (*Node, error) {
-		n, e := r.resolveScalarExpressionWithState(x, nil, &accRef)
-		if e != nil {
-			return nil, e
-		}
-		if n.Type != "int64" {
-			return nil, &Diagnostic{Category: "type", Message: position + " iteration observation must return int64", At: x.origin}
-		}
-		return n, nil
-	}
 	var prefixObservation, finalObservation *Node
 	if a.prefixObservation != nil {
-		prefixObservation, err = observe(a.prefixObservation, "prefix")
+		prefixObservation, err = r.resolveObservation(a.prefixObservation, &accRef, "prefix", "iteration")
 		if err != nil {
 			return err
 		}
@@ -60,7 +50,7 @@ func (r *resolver) resolveRepetition(d *rawDocument) error {
 		return &Diagnostic{Category: "type", Message: "whole-state prefix output requires int64 state", At: d.origin}
 	}
 	if a.finalObservation != nil {
-		finalObservation, err = observe(a.finalObservation, "final")
+		finalObservation, err = r.resolveObservation(a.finalObservation, &accRef, "final", "iteration")
 		if err != nil {
 			return err
 		}
@@ -71,7 +61,7 @@ func (r *resolver) resolveRepetition(d *rawDocument) error {
 			return &Diagnostic{Category: "type", Message: "whole-state stopping requires int64 state", At: a.stop.left.origin}
 		}
 	} else {
-		stopObservation, err = observe(a.stop.left, "stopping")
+		stopObservation, err = r.resolveObservation(a.stop.left, &accRef, "stopping", "iteration")
 		if err != nil {
 			return err
 		}
@@ -99,15 +89,13 @@ func (r *resolver) resolveRepetition(d *rawDocument) error {
 	if a.prefix {
 		s, createStore := r.create("sequence", d.origin)
 		s.Owner, s.Lifetime = root.ID, Commitment{"private_until_scope_returns", d.origin}
-		appendUpdated := r.update(s, accRef, d.origin)
-		if prefixObservation != nil {
-			binder := Binder{ID: r.id("prefixObservationResult"), Type: "int64", Origin: a.prefixObservation.origin}
-			observed := Reference{ID: binder.ID, Type: "int64", Origin: a.prefixObservation.origin}
-			appendUpdated = r.update(s, observed, a.prefixObservation.origin)
-			appendUpdated, err = r.consumeResult(prefixObservation, binder, appendUpdated, a.prefixObservation.origin)
-			if err != nil {
-				return err
-			}
+		observationOrigin := d.origin
+		if a.prefixObservation != nil {
+			observationOrigin = a.prefixObservation.origin
+		}
+		appendUpdated, err := r.prefixPublication(s, accRef, prefixObservation, observationOrigin)
+		if err != nil {
+			return err
 		}
 		repeat.Items = append(repeat.Items, appendUpdated)
 		ret := &Node{Kind: "return_value", Type: "sequence<int64>", Source: &Reference{ID: s.ID, Type: s.Type, Origin: d.origin}, Rule: &Commitment{"copy_on_return", d.origin}, Origins: root.Origins}
@@ -127,10 +115,10 @@ func (r *resolver) resolveRepetition(d *rawDocument) error {
 	left := accRef
 	comparison := &Node{Kind: "greater_than", Type: "boolean", Left: &left, Right: &limit, Rule: &Commitment{"exact_int64", vo(a.stop.relation.term)}, Origins: []Origin{a.stop.origin, a.stop.left.origin, vo(a.stop.relation.term)}}
 	if stopObservation != nil {
-		binder := Binder{ID: r.id("stopObservationResult"), Type: "int64", Origin: a.stop.left.origin}
-		observed := Reference{ID: binder.ID, Type: "int64", Origin: a.stop.left.origin}
-		comparison.Left = &observed
-		comparison, err = r.consumeResult(stopObservation, binder, comparison, a.stop.left.origin)
+		comparison, err = r.consumeObservation(stopObservation, a.stop.left.origin, func(observed Reference) *Node {
+			comparison.Left = &observed
+			return comparison
+		})
 		if err != nil {
 			return err
 		}

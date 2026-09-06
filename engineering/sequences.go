@@ -146,6 +146,15 @@ type visibleSequence struct {
 	ref  Reference
 }
 
+// exposeCompletedSequence makes a computed source's completed binding visible
+// to later clauses through that concept's declared result forms. It does not
+// evaluate, copy, or widen the source expression grammar.
+func (r *resolver) exposeCompletedSequence(raw rawRef, ref Reference) {
+	if raw.expr != nil && raw.expr.concept != nil {
+		r.visibleSequences = append(r.visibleSequences, visibleSequence{raw.expr.concept.term.ID, ref})
+	}
+}
+
 func (r *resolver) participant(raw rawRef, want string) (Reference, error) {
 	if raw.expr == nil {
 		if want == "int64" {

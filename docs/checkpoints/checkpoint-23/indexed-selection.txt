@@ -1,0 +1,1 @@
+Return the value at position the requested position in the input sequence.

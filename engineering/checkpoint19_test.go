@@ -4,6 +4,7 @@ import (
 	"errors"
 	"math"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -334,7 +335,7 @@ func TestCheckpoint19BudgetInsideUpdateAndInvalidExitTarget(t *testing.T) {
 		}
 	})
 	preflight, err := Execute(&broken, in, ExecutionOptions{StepBudget: DefaultStepBudget, Trace: true})
-	if !errors.As(err, &diag) || diag.Category != "execution_unsupported" || preflight.Steps != 0 {
+	if !errors.As(err, &diag) || diag.Category != "execution_unsupported" || diag.Message != "traversal exit target is not an enclosing traversal" || preflight.Steps != 0 {
 		t.Fatalf("invalid target preflight = %v/%d", err, preflight.Steps)
 	}
 }
@@ -409,7 +410,7 @@ func TestCheckpoint19InnerExitDoesNotStopOuterTraversal(t *testing.T) {
 	})
 	rejected, err := Execute(&crossBoundary, in, ExecutionOptions{StepBudget: DefaultStepBudget, Trace: true})
 	var diagnostic *Diagnostic
-	if !errors.As(err, &diagnostic) || diagnostic.Category != "execution_unsupported" || rejected.Steps != 0 {
+	if !errors.As(err, &diagnostic) || diagnostic.Category != "execution_unsupported" || !strings.Contains(diagnostic.Message, "traversal exit target is not an enclosing traversal") || rejected.Steps != 0 {
 		t.Fatalf("caller traversal exit target = %v/%d", err, rejected.Steps)
 	}
 }

@@ -1,0 +1,1 @@
+Iterate from the initial value using advancing. After each update, stop if the accumulated value is greater than the limit. Collect the value at position the accumulated value in the reference sequence after each update into a fresh sequence.
