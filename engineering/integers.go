@@ -206,7 +206,21 @@ func (p *parser) scalarExpressionInScope(current, accumulated bool) *rawScalar {
 	}
 	p.pos = start
 	if len(choices) != 1 {
-		p.fail("reference", "scalar expression needs exactly one visible int64 reference or unary integer concept", p.tokens[start].text, p.at())
+		d := &Diagnostic{Category: "reference", Message: "scalar expression needs exactly one visible declaration or unary integer concept", Reference: p.tokens[start].text, At: p.at()}
+		for _, choice := range choices {
+			switch {
+			case choice.ref != nil && choice.ref.prepared > 0:
+				prep := p.preparations[choice.ref.prepared-1]
+				d.Candidates = append(d.Candidates, Candidate{ID: prep.diagnosticID, Declaration: prep.resultOrigin})
+			case choice.ref != nil && len(choice.ref.ids) == 1:
+				d.Candidates = append(d.Candidates, Candidate{ID: choice.ref.ids[0], Declaration: Origin{Kind: "context", Path: "inputs." + choice.ref.ids[0]}})
+			case choice.concept != nil:
+				d.Candidates = append(d.Candidates, Candidate{ID: choice.concept.term.ID, Declaration: vo(choice.concept.term)})
+			}
+		}
+		if p.err == nil {
+			p.err = d
+		}
 		return &rawScalar{origin: p.at()}
 	}
 	c := choices[0]

@@ -1,0 +1,1 @@
+First compute a copy of the reference sequence. Then compute the number of values in that copy. Then iterate from the initial pair using indexed maximum in that copy. Before each update, continue only when that number is greater than the first component of the accumulated value. Collect the second component of the accumulated value after each update into a fresh sequence.

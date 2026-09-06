@@ -128,26 +128,9 @@ func (r *resolver) resolveRepetition(d *rawDocument) error {
 	}
 	repeat.Items = []*Node{}
 	if a.guard != nil {
-		left, leftErr := r.resolveObservation(a.guard.left, &accRef, "left guard", "iteration")
-		if leftErr != nil {
-			return leftErr
-		}
-		right, rightErr := r.resolveObservation(a.guard.right, &accRef, "right guard", "iteration")
-		if rightErr != nil {
-			return rightErr
-		}
-		leftBinder := Binder{ID: r.id("guardLeft"), Type: "int64", Origin: a.guard.left.origin}
-		rightBinder := Binder{ID: r.id("guardRight"), Type: "int64", Origin: a.guard.right.origin}
-		leftRef := Reference{ID: leftBinder.ID, Type: "int64", Origin: a.guard.left.origin}
-		rightRef := Reference{ID: rightBinder.ID, Type: "int64", Origin: a.guard.right.origin}
-		comparison := &Node{Kind: "greater_than", Type: "boolean", Left: &leftRef, Right: &rightRef, Rule: &Commitment{"exact_int64", vo(a.guard.relation.term)}, Origins: []Origin{a.guard.origin, a.guard.left.origin, a.guard.right.origin, vo(a.guard.relation.term)}}
-		rightThenComparison, bindErr := r.consumeResult(right, rightBinder, comparison, a.guard.right.origin)
-		if bindErr != nil {
-			return bindErr
-		}
-		guard, bindErr := r.consumeResult(left, leftBinder, rightThenComparison, a.guard.left.origin)
-		if bindErr != nil {
-			return bindErr
+		guard, guardErr := r.resolveScalarComparison(a.guard.left, a.guard.right, &accRef, a.guard.relation.term, a.guard.origin, "iteration guard")
+		if guardErr != nil {
+			return guardErr
 		}
 		negated := &Node{Kind: "not", Type: "boolean", Items: []*Node{guard}, Origins: []Origin{a.guard.origin}}
 		branch := unit("branch", a.guard.origin)

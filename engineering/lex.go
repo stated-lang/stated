@@ -170,7 +170,7 @@ type rawAccumulationStop struct {
 type rawChoice struct {
 	origin      Origin
 	relation    Term
-	left, right rawRef
+	left, right *rawScalar
 	thenDoc     *rawDocument
 	elseDoc     *rawDocument
 }
@@ -478,9 +478,9 @@ func (p *parser) document() (*rawDocument, error) {
 			p.fail("syntax", "directly nested conditional computation is not supported", "if", p.span(start))
 			return nil, p.err
 		}
-		left := p.scalarRef()
+		left := p.scalarExpression(false)
 		relation := p.term("integer_relation", true)
-		right := p.scalarRef()
+		right := p.scalarExpression(false)
 		p.need(",")
 		outer := append([]rawPreparation(nil), p.preparations...)
 		p.boundary = "otherwise"

@@ -737,6 +737,37 @@ func (r *resolver) consumeObservation(producer *Node, origin Origin, consumer fu
 	return r.consumeResult(producer, binder, consumer(observed), origin)
 }
 
+// resolveScalarComparison is the shared complete-computation relationship for
+// conditional and repetition guards. Both scalar operands are resolved and
+// type-checked across the whole tree, then runtime completes and binds the left
+// before entering the right, and completes and binds the right before compare.
+func (r *resolver) resolveScalarComparison(leftExpr, rightExpr *rawScalar, state *Reference, relation Term, origin Origin, construct string) (*Node, error) {
+	left, err := r.resolveScalarExpressionWithState(leftExpr, nil, state)
+	if err != nil {
+		return nil, err
+	}
+	if left.Type != "int64" {
+		return nil, &Diagnostic{Category: "type", Message: construct + " left operand must return int64", At: leftExpr.origin}
+	}
+	right, err := r.resolveScalarExpressionWithState(rightExpr, nil, state)
+	if err != nil {
+		return nil, err
+	}
+	if right.Type != "int64" {
+		return nil, &Diagnostic{Category: "type", Message: construct + " right operand must return int64", At: rightExpr.origin}
+	}
+	leftBinder := Binder{ID: r.id("comparisonLeft"), Type: "int64", Origin: leftExpr.origin}
+	rightBinder := Binder{ID: r.id("comparisonRight"), Type: "int64", Origin: rightExpr.origin}
+	leftRef := Reference{ID: leftBinder.ID, Type: "int64", Origin: leftExpr.origin}
+	rightRef := Reference{ID: rightBinder.ID, Type: "int64", Origin: rightExpr.origin}
+	comparison := &Node{Kind: relation.Operation, Type: "boolean", ID: r.id("comparison"), Left: &leftRef, Right: &rightRef, Rule: &Commitment{"exact_int64", vo(relation)}, Origins: []Origin{origin, leftExpr.origin, rightExpr.origin, vo(relation)}}
+	rightThenComparison, err := r.consumeResult(right, rightBinder, comparison, rightExpr.origin)
+	if err != nil {
+		return nil, err
+	}
+	return r.consumeResult(left, leftBinder, rightThenComparison, leftExpr.origin)
+}
+
 func (r *resolver) prefixPublication(store *Store, fallback Reference, observation *Node, origin Origin) (*Node, error) {
 	if observation == nil {
 		return r.update(store, fallback, origin), nil
@@ -975,15 +1006,10 @@ func (r *resolver) enclosePreparations(d *rawDocument) error {
 
 func (r *resolver) resolveConditional(d *rawDocument) error {
 	c := d.conditional
-	left, err := r.scalar(c.left)
+	test, err := r.resolveScalarComparison(c.left, c.right, nil, c.relation, c.origin, "conditional")
 	if err != nil {
 		return err
 	}
-	right, err := r.scalar(c.right)
-	if err != nil {
-		return err
-	}
-	test := &Node{Kind: c.relation.Operation, Type: "boolean", Left: &left, Right: &right, Rule: &Commitment{"exact_int64", vo(c.relation)}, Origins: []Origin{c.origin, vo(c.relation)}}
 	compileBranch := func(doc *rawDocument) (*Node, error) {
 		tmp := &Composition{Version: r.out.Version, Vocabulary: r.out.Vocabulary, Profile: r.out.Profile, Inputs: r.out.Inputs, Commitments: map[string]Commitment{}}
 		rr := &resolver{library: r.library, v: r.v, profile: r.profile, context: r.context, out: tmp, next: r.next, prepared: append([]resolvedPreparation(nil), r.prepared...)}
