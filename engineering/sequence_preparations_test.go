@@ -154,13 +154,21 @@ func TestPreparedSequenceSearchAndNestedComposition(t *testing.T) {
 		if err != nil || x.Result == nil || *x.Result != tc.want || !reflect.DeepEqual(selectedDefinitionOrder(x, "integer-sequence-copy"), []string{"integer-sequence-copy"}) {
 			t.Fatalf("candidate %d: %v %#v", tc.candidate, err, x.Result)
 		}
+		var sequenceBind TraceEvent
+		for _, e := range x.Trace {
+			if e.Kind == "result_bind" && e.SemanticID == binders[0].ID {
+				sequenceBind = e
+			}
+		}
+		if sequenceBind.Source == "" {
+			t.Fatal("prepared sequence result was not bound")
+		}
 		var seen []int64
 		for _, e := range x.Trace {
 			if e.Kind == "equality" && e.Left != nil && e.Left.Reference != "" {
 				seen = append(seen, e.Left.Value)
-				if e.Left.Reference == binders[0].ID || e.Left.Source == "" {
-					// The occurrence is derived from the prepared traversal source,
-					// while the requested source is the binder itself.
+				if e.Left.Source != sequenceBind.Source || e.Left.SourceActivation != sequenceBind.SourceActivation {
+					t.Fatalf("comparison lost prepared returned-source provenance: %#v bind %#v", e.Left, sequenceBind)
 				}
 			}
 		}
@@ -195,7 +203,8 @@ func TestPreparedSequenceOwnershipFailureAndScope(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(*x.Collection, []int64{9}) || !reflect.DeepEqual(input, []int64{1, 3, 11, 12}) || !reflect.DeepEqual(reference, []int64{9, 9, 2}) {
 		t.Fatalf("ownership result: %v %#v", err, x.Collection)
 	}
-	*x.Collection = append(*x.Collection, 100)
+	(*x.Collection)[0] = 100
+	*x.Collection = append(*x.Collection, 101)
 	if !reflect.DeepEqual(input, []int64{1, 3, 11, 12}) || !reflect.DeepEqual(reference, []int64{9, 9, 2}) {
 		t.Fatal("fresh returned collection aliased caller-owned input")
 	}

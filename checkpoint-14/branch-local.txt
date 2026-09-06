@@ -1,0 +1,1 @@
+If the threshold is greater than the cutoff, first compute the sum of values in the reference sequence. Then count the input values in encounter order. Include each value only when it is greater than that sum. Otherwise, count the input values in encounter order. Include every occurrence.

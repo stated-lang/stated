@@ -23,7 +23,6 @@ func (p *parser) sequenceRef(group bool) rawRef {
 		concept *termUse
 	}
 	choices := []choice{}
-	preparedForms := map[string]bool{}
 	for _, in := range p.c.Inputs {
 		for _, form := range in.Forms {
 			p.pos = start
@@ -39,8 +38,6 @@ func (p *parser) sequenceRef(group bool) rawRef {
 			p.pos = start
 			if p.eat(form) {
 				choices = append(choices, choice{ref: rawRef{text: form, origin: p.span(start), prepared: i + 1}, end: p.pos})
-				key, _ := phraseKey(form)
-				preparedForms[key] = true
 			}
 		}
 	}
@@ -71,12 +68,7 @@ func (p *parser) sequenceRef(group bool) rawRef {
 				continue
 			}
 			key, _ := phraseKey(form)
-			// A visible preparation is already a concrete declaration for this
-			// phrase. The generic nested-expression result family is only relevant
-			// when no preparation declaration has claimed it.
-			if preparedForms[key] {
-				continue
-			}
+			// Vocabulary result forms are candidate families, not declarations.
 			if index, ok := refs[key]; ok {
 				choices[index].ref.expr.referenceTerms = append(choices[index].ref.expr.referenceTerms, term.ID)
 			} else {
@@ -86,6 +78,21 @@ func (p *parser) sequenceRef(group bool) rawRef {
 		}
 	}
 	p.pos = start
+	if len(choices) == 2 {
+		var prep, family *choice
+		for i := range choices {
+			if choices[i].ref.prepared > 0 {
+				prep = &choices[i]
+			}
+			if choices[i].ref.expr != nil && choices[i].ref.expr.concept == nil {
+				family = &choices[i]
+			}
+		}
+		if prep != nil && family != nil && prep.end == family.end {
+			prep.ref.expr = family.ref.expr
+			choices = []choice{*prep}
+		}
+	}
 	if len(choices) != 1 {
 		d := &Diagnostic{Category: "reference", Message: "sequence participant needs exactly one admitted input, concept, or result phrase", Reference: p.tokens[start].text, At: p.at()}
 		for _, candidate := range choices {
@@ -155,6 +162,13 @@ func (r *resolver) participant(raw rawRef, want string) (Reference, error) {
 	x := raw.expr
 	if x.concept == nil {
 		candidates := []Reference{}
+		if raw.prepared > 0 {
+			prepared, err := r.preparationReference(raw, want)
+			if err != nil {
+				return Reference{}, err
+			}
+			candidates = append(candidates, prepared)
+		}
 		for _, visible := range r.visibleSequences {
 			for _, term := range x.referenceTerms {
 				if visible.term == term {

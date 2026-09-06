@@ -1,0 +1,1 @@
+If the threshold is greater than the cutoff, collect the distinct values of the input sequence in encounter order into a fresh sequence. Retain every occurrence. Otherwise, collect the input values in encounter order into a fresh sequence. Retain every occurrence.

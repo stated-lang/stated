@@ -238,6 +238,9 @@ func (r *resolver) resolve(d *rawDocument) error {
 	if err := r.resolvePreparations(d); err != nil {
 		return err
 	}
+	if d.conditional != nil {
+		return r.resolveConditional(d)
+	}
 	if d.aggregation != nil {
 		return r.resolveAggregation(d)
 	}
@@ -566,7 +569,7 @@ func (r *resolver) enclosePreparations(d *rawDocument) error {
 	// Preparations must be resolved before condition references. Parsing already
 	// establishes declarations, so resolve() calls this initializer first.
 	consumer := r.out.Body
-	for i := len(r.prepared) - 1; i >= 0; i-- {
+	for i := len(r.prepared) - 1; i >= d.prepBase; i-- {
 		p := r.prepared[i]
 		var err error
 		consumer, err = r.consumeResult(p.producer, p.binder, consumer, p.origin)
@@ -576,6 +579,56 @@ func (r *resolver) enclosePreparations(d *rawDocument) error {
 	}
 	r.out.Body = consumer
 	return nil
+}
+
+func (r *resolver) resolveConditional(d *rawDocument) error {
+	c := d.conditional
+	left, err := r.scalar(c.left)
+	if err != nil {
+		return err
+	}
+	right, err := r.scalar(c.right)
+	if err != nil {
+		return err
+	}
+	test := &Node{Kind: c.relation.Operation, Type: "boolean", Left: &left, Right: &right, Rule: &Commitment{"exact_int64", vo(c.relation)}, Origins: []Origin{c.origin, vo(c.relation)}}
+	compileBranch := func(doc *rawDocument) (*Node, error) {
+		tmp := &Composition{Version: r.out.Version, Vocabulary: r.out.Vocabulary, Profile: r.out.Profile, Inputs: r.out.Inputs, Commitments: map[string]Commitment{}}
+		rr := &resolver{library: r.library, v: r.v, profile: r.profile, context: r.context, out: tmp, next: r.next, prepared: append([]resolvedPreparation(nil), r.prepared...)}
+		for k, v := range r.out.Commitments {
+			tmp.Commitments[k] = v
+		}
+		if err := rr.resolve(doc); err != nil {
+			return nil, err
+		}
+		r.next = rr.next
+		for _, policy := range tmp.Policies {
+			found := false
+			for _, existing := range r.out.Policies {
+				if existing.Policy.ID == policy.Policy.ID {
+					found = true
+				}
+			}
+			if !found {
+				r.out.Policies = append(r.out.Policies, policy)
+			}
+		}
+		return tmp.Body, nil
+	}
+	thenNode, err := compileBranch(c.thenDoc)
+	if err != nil {
+		return err
+	}
+	elseNode, err := compileBranch(c.elseDoc)
+	if err != nil {
+		return err
+	}
+	if thenNode.Type != elseNode.Type {
+		return &Diagnostic{Category: "type", Message: "conditional alternatives must have the same result type: " + thenNode.Type + " and " + elseNode.Type, At: c.origin, Candidates: []Candidate{{ID: thenNode.Type, Declaration: nodeOrigin(thenNode)}, {ID: elseNode.Type, Declaration: nodeOrigin(elseNode)}}}
+	}
+	r.out.Body = &Node{Kind: "branch", Type: thenNode.Type, Test: test, Then: thenNode, Else: elseNode, Origins: []Origin{c.origin}}
+	r.out.Outcome = Outcome{Property: "conditional", Origins: []Origin{c.origin}}
+	return r.enclosePreparations(d)
 }
 
 func (r *resolver) resolvePreparations(d *rawDocument) error {

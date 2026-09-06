@@ -391,7 +391,7 @@ func (e *evaluator) preflight(n *Node, path string) error {
 			}
 		}
 	case "branch":
-		if n.Test == nil || n.Then == nil {
+		if n.Test == nil || n.Test.Type != "boolean" || n.Then == nil || (n.Type != "unit" && n.Else == nil) || n.Then.Type != n.Type || (n.Else != nil && n.Else.Type != n.Type) {
 			return unsupported("branch requires a test and true path")
 		}
 	case "stop":

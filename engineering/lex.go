@@ -91,6 +91,8 @@ type rawActivity struct {
 }
 type rawDocument struct {
 	preparations []rawPreparation
+	prepBase     int
+	conditional  *rawChoice
 	aggregation  *termUse
 	production   *termUse
 	retention    *termUse
@@ -99,6 +101,13 @@ type rawDocument struct {
 	inputs       []rawRef
 	activities   []*rawActivity
 }
+type rawChoice struct {
+	origin      Origin
+	relation    Term
+	left, right rawRef
+	thenDoc     *rawDocument
+	elseDoc     *rawDocument
+}
 type parser struct {
 	tokens       []token
 	pos          int
@@ -106,6 +115,8 @@ type parser struct {
 	c            Context
 	err          error
 	preparations []rawPreparation
+	boundary     string
+	choiceDepth  int
 }
 
 type rawPreparation struct {
@@ -282,6 +293,18 @@ func parse(source string, v Vocabulary, c Context) (*rawDocument, error) {
 		return nil, e
 	}
 	p := &parser{tokens: ts, v: v, c: c}
+	d, err := p.document()
+	if err != nil {
+		return nil, err
+	}
+	if p.tokens[p.pos].text != "<eof>" {
+		return nil, &Diagnostic{Category: "syntax", Message: "unrecognized trailing material", Reference: p.tokens[p.pos].text, At: p.at()}
+	}
+	return d, nil
+}
+
+func (p *parser) document() (*rawDocument, error) {
+	base := len(p.preparations)
 	// Preparation is a bounded document relationship, not a sentence splitter:
 	// every delimiter and continuation is consumed from the token stream.
 	for p.err == nil && (p.matches("First compute") || p.matches("Then compute")) {
@@ -297,21 +320,54 @@ func parse(source string, v Vocabulary, c Context) (*rawDocument, error) {
 		prep.diagnosticID = "preparation" + strconv.Itoa(len(p.preparations)+1) + ":" + prep.term.ID
 		p.preparations = append(p.preparations, prep)
 	}
-	if len(p.preparations) > 0 {
+	if len(p.preparations) > base {
 		p.need("Then")
+	}
+	local := append([]rawPreparation(nil), p.preparations[base:]...)
+	if p.eat("if") {
+		start := p.pos - 1
+		if p.choiceDepth > 0 {
+			p.fail("syntax", "directly nested conditional computation is not supported", "if", p.span(start))
+			return nil, p.err
+		}
+		left := p.scalarRef()
+		relation := p.term("integer_relation", true)
+		right := p.scalarRef()
+		p.need(",")
+		outer := append([]rawPreparation(nil), p.preparations...)
+		p.boundary = "otherwise"
+		p.choiceDepth++
+		thenDoc, err := p.document()
+		if err != nil {
+			return nil, err
+		}
+		p.need("Otherwise")
+		p.need(",")
+		p.preparations = outer
+		p.boundary = ""
+		elseDoc, err := p.document()
+		p.choiceDepth--
+		if err != nil {
+			return nil, err
+		}
+		d := &rawDocument{preparations: local, prepBase: base, origin: p.span(start)}
+		if relation != nil {
+			d.conditional = &rawChoice{origin: p.span(start), relation: relation.term, left: left, right: right, thenDoc: thenDoc, elseDoc: elseDoc}
+		}
+		return d, nil
 	}
 	d := &rawDocument{}
 	start := p.pos
 	if u := p.term("production", false); u != nil {
 		d, e := p.production(u, start)
 		if d != nil {
-			d.preparations = p.preparations
+			d.preparations, d.prepBase = local, base
 		}
 		return d, e
 	} else if u := p.term("aggregation", false); u != nil {
 		d, e := p.aggregation(u, start)
 		if d != nil {
-			d.preparations = p.preparations
+			d.preparations, d.prepBase = local, base
 		}
 		return d, e
 	} else if p.eat("Check for") {
@@ -362,13 +418,13 @@ func parse(source string, v Vocabulary, c Context) (*rawDocument, error) {
 		p.stop(a)
 		p.need(".")
 	}
-	if p.err == nil && p.tokens[p.pos].text != "<eof>" {
+	if p.err == nil && p.tokens[p.pos].text != "<eof>" && !(p.boundary == "otherwise" && p.matches("Otherwise")) {
 		p.fail("syntax", "unrecognized trailing material", p.tokens[p.pos].text, p.at())
 	}
 	if p.err != nil {
 		return nil, p.err
 	}
-	d.preparations = p.preparations
+	d.preparations, d.prepBase = local, base
 	return d, nil
 }
 func (p *parser) activity() *rawActivity {
@@ -512,7 +568,7 @@ func (p *parser) production(u *termUse, start int) (*rawDocument, error) {
 	d.retention = p.term("retention", true)
 	a.condition = p.inclusion()
 	p.need(".")
-	if p.err == nil && p.tokens[p.pos].text != "<eof>" {
+	if p.err == nil && p.tokens[p.pos].text != "<eof>" && !(p.boundary == "otherwise" && p.matches("Otherwise")) {
 		p.fail("syntax", "unrecognized trailing material", p.tokens[p.pos].text, p.at())
 	}
 	d.activities = []*rawActivity{a}
@@ -574,7 +630,7 @@ func (p *parser) aggregation(u *termUse, start int) (*rawDocument, error) {
 	d.retention = p.term("inclusion", true)
 	a.condition = p.inclusion()
 	p.need(".")
-	if p.err == nil && p.tokens[p.pos].text != "<eof>" {
+	if p.err == nil && p.tokens[p.pos].text != "<eof>" && !(p.boundary == "otherwise" && p.matches("Otherwise")) {
 		p.fail("syntax", "unrecognized trailing material", p.tokens[p.pos].text, p.at())
 	}
 	d.activities = []*rawActivity{a}
