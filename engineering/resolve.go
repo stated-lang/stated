@@ -283,6 +283,9 @@ func (r *resolver) resolve(d *rawDocument) error {
 	if d.accumulation != nil {
 		return r.resolveSequentialAccumulation(d)
 	}
+	if d.repetition != nil {
+		return r.resolveRepetition(d)
+	}
 	if d.aggregation != nil {
 		return r.resolveAggregation(d)
 	}

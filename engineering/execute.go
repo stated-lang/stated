@@ -339,7 +339,7 @@ func Execute(c *Composition, inputs map[string]RuntimeValue, options ExecutionOp
 	if len(extra) > 0 {
 		return e.execution, inputError(extra[0], "unknown runtime input")
 	}
-	if err := validateTraversalExitTargets(c.Body, nil, map[*Node]bool{}); err != nil {
+	if err := validateControlExitTargets(c.Body, nil, nil, map[*Node]bool{}); err != nil {
 		return e.execution, err
 	}
 	if err := e.preflight(c.Body, "body"); err != nil {
@@ -365,10 +365,9 @@ func Execute(c *Composition, inputs map[string]RuntimeValue, options ExecutionOp
 	return e.execution, nil
 }
 
-// validateTraversalExitTargets proves the control relationship from graph
-// structure before execution. A traversal exit can name only one lexically
-// enclosing traversal, never a definition, value scope, sibling, or caller.
-func validateTraversalExitTargets(n *Node, enclosing map[string]bool, seen map[*Node]bool) error {
+// validateControlExitTargets proves targeted control relationships from graph
+// structure before execution. Definition instances establish a hard boundary.
+func validateControlExitTargets(n *Node, traversals, repetitions map[string]bool, seen map[*Node]bool) error {
 	if n == nil {
 		return nil
 	}
@@ -378,30 +377,40 @@ func validateTraversalExitTargets(n *Node, enclosing map[string]bool, seen map[*
 		return nil
 	}
 	seen[n] = true
-	next := enclosing
+	nextTraversals, nextRepetitions := traversals, repetitions
 	if n.Kind == "traverse" && n.ID != "" {
-		next = make(map[string]bool, len(enclosing)+1)
-		for id := range enclosing {
-			next[id] = true
+		nextTraversals = make(map[string]bool, len(traversals)+1)
+		for id := range traversals {
+			nextTraversals[id] = true
 		}
-		next[n.ID] = true
+		nextTraversals[n.ID] = true
 	}
-	if n.Kind == "exit_traversal" && !enclosing[n.Target] {
+	if n.Kind == "repeat" && n.ID != "" {
+		nextRepetitions = make(map[string]bool, len(repetitions)+1)
+		for id := range repetitions {
+			nextRepetitions[id] = true
+		}
+		nextRepetitions[n.ID] = true
+	}
+	if n.Kind == "exit_traversal" && !traversals[n.Target] {
 		return runtimeError("execution_unsupported", "traversal exit target is not an enclosing traversal", n, "body")
 	}
+	if n.Kind == "exit_iteration" && !repetitions[n.Target] {
+		return runtimeError("execution_unsupported", "iteration exit target is not an enclosing iteration", n, "body")
+	}
 	for _, child := range n.Items {
-		childScopes := next
+		childTraversals, childRepetitions := nextTraversals, nextRepetitions
 		// A definition body has its own control boundary. Its exits may not
 		// name a traversal belonging to the caller.
 		if n.Kind == "definition_instance" {
-			childScopes = nil
+			childTraversals, childRepetitions = nil, nil
 		}
-		if err := validateTraversalExitTargets(child, childScopes, seen); err != nil {
+		if err := validateControlExitTargets(child, childTraversals, childRepetitions, seen); err != nil {
 			return err
 		}
 	}
 	for _, child := range []*Node{n.Test, n.Then, n.Else} {
-		if err := validateTraversalExitTargets(child, next, seen); err != nil {
+		if err := validateControlExitTargets(child, nextTraversals, nextRepetitions, seen); err != nil {
 			return err
 		}
 	}
@@ -455,6 +464,10 @@ func (e *evaluator) preflight(n *Node, path string) error {
 		if n.Relative != nil && n.Relative.Relation.Value != "strictly_greater_position_same_source" {
 			return unsupported("unsupported relative-position relation")
 		}
+	case "repeat":
+		if n.ID == "" || n.Type != "unit" || len(n.Items) < 2 || n.Rule == nil || n.Rule.Value != "post_update_targeted_exit" {
+			return unsupported("iteration requires identity, ordered work, and post-update exit")
+		}
 	case "create_store":
 		if n.Store == nil {
 			return unsupported("missing store declaration")
@@ -493,6 +506,10 @@ func (e *evaluator) preflight(n *Node, path string) error {
 	case "exit_traversal":
 		if n.Target == "" || n.Value != nil || n.Type != "unit" {
 			return unsupported("traversal exit needs one target and no result")
+		}
+	case "exit_iteration":
+		if n.Target == "" || n.Value != nil || n.Type != "unit" {
+			return unsupported("iteration exit needs one target and no result")
 		}
 	case "definition_instance":
 		if n.Instance == nil || len(n.Items) != 1 || n.Items[0].Type != n.Type || (n.Type != "boolean" && n.Type != "sequence<int64>" && n.Type != "int64" && n.Type != "pair<int64,int64>") {
@@ -770,6 +787,31 @@ func (e *evaluator) eval(n *Node, env *activation) (flow, error) {
 			}
 		}
 		return flow{}, nil
+	case "repeat":
+		frame := &activation{parent: env, values: map[string]cell{}, scope: n.ID, id: id}
+		e.emit(n, id, TraceEvent{Kind: "iteration_enter"})
+		for {
+			// The cycle charge guarantees progress even if a transition body is
+			// otherwise replaced by the smallest possible identity definition.
+			if err := e.charge(n); err != nil {
+				return flow{}, err
+			}
+			e.emit(n, id, TraceEvent{Kind: "iteration_begin"})
+			out, err := e.evaluateItems(n.Items, frame)
+			if err != nil {
+				return out, err
+			}
+			if out.kind == targetedStop {
+				if out.target == frame {
+					e.emit(n, id, TraceEvent{Kind: "iteration_complete"})
+					return flow{}, nil
+				}
+				return out, nil
+			}
+			if out.kind != continuation {
+				return flow{}, e.fail("execution_state", "iteration work must continue or exit", n)
+			}
+		}
 	case "create_store":
 		owner := env.target(n.Store.Owner)
 		if owner == nil {
@@ -860,6 +902,13 @@ func (e *evaluator) eval(n *Node, env *activation) (flow, error) {
 			return flow{}, e.fail("execution_state", "traversal exit target is not active: "+n.Target, n)
 		}
 		e.emit(n, id, TraceEvent{Kind: "traversal_exit", Target: n.Target, TargetActivation: target.id})
+		return flow{kind: targetedStop, target: target}, nil
+	case "exit_iteration":
+		target := env.target(n.Target)
+		if target == nil {
+			return flow{}, e.fail("execution_state", "iteration exit target is not active: "+n.Target, n)
+		}
+		e.emit(n, id, TraceEvent{Kind: "iteration_exit", Target: n.Target, TargetActivation: target.id})
 		return flow{kind: targetedStop, target: target}, nil
 	default:
 		return flow{}, e.fail("execution_unsupported", "unsupported executable node", n)

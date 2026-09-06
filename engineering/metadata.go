@@ -229,6 +229,9 @@ func validate(v Vocabulary, p Profile, c Context) error {
 			if _, unary := unaryIntegerParticipant(t); unary {
 				ok, matchesFrame = true, true
 			}
+			if _, state, transition := stateTransitionParticipant(t); transition && state == "pair<int64,int64>" {
+				ok, matchesFrame = true, true
+			}
 			if _, binary := binaryIntegerParticipants(t); binary {
 				ok, matchesFrame = true, true
 			}

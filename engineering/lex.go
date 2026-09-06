@@ -117,13 +117,26 @@ type rawDocument struct {
 	retention    *termUse
 	scalarReturn *rawScalar
 	accumulation *rawAccumulation
+	repetition   *rawRepetition
 	outcome      Term
 	origin       Origin
 	inputs       []rawRef
 	activities   []*rawActivity
 }
 
-// rawAccumulation is the single bounded sequential state-transition form.  Its
+// rawRepetition is the source form for a state-driven unary transition. Unlike
+// accumulation it has no occurrence source: the returned state supplies the
+// next transition input.
+type rawRepetition struct {
+	initial           rawRef
+	transition        termUse
+	stop              *rawAccumulationStop
+	prefix            bool
+	finalObservation  *rawScalar
+	prefixObservation *rawScalar
+}
+
+// rawAccumulation is the data-driven sequential state-transition form. Its
 // update is an ordinary binary integer concept; prefix only selects publication.
 type rawAccumulation struct {
 	source            rawRef
@@ -320,6 +333,42 @@ func (p *parser) binaryIntegerTerm(required bool) *termUse {
 	p.pos = matches[0].end
 	return &termUse{matches[0].term, p.span(start)}
 }
+
+func (p *parser) stateTransitionTerm(required bool) *termUse {
+	if p.err != nil {
+		return nil
+	}
+	start := p.pos
+	type match struct {
+		term Term
+		end  int
+	}
+	var matches []match
+	for _, t := range p.v.Terms {
+		if _, _, ok := stateTransitionParticipant(t); !ok {
+			continue
+		}
+		for _, f := range t.Forms {
+			p.pos = start
+			if p.eat(f) {
+				matches = append(matches, match{t, p.pos})
+			}
+		}
+	}
+	p.pos = start
+	if len(matches) != 1 {
+		if required && p.err == nil {
+			d := &Diagnostic{Category: "reference", Message: "iteration transition needs exactly one declared unary state concept", Reference: p.tokens[start].text, At: p.at()}
+			for _, m := range matches {
+				d.Candidates = append(d.Candidates, Candidate{ID: m.term.ID, Declaration: vo(m.term)})
+			}
+			p.err = d
+		}
+		return nil
+	}
+	p.pos = matches[0].end
+	return &termUse{matches[0].term, p.span(start)}
+}
 func (p *parser) ref(group bool) rawRef {
 	start := p.pos
 	matches := []rawRef{}
@@ -448,6 +497,50 @@ func (p *parser) document() (*rawDocument, error) {
 		d.scalarReturn = p.scalarExpression(false)
 		d.origin = p.span(start)
 		p.need(".")
+		if p.err == nil && p.tokens[p.pos].text != "<eof>" && !(p.boundary == "otherwise" && p.matches("Otherwise")) {
+			p.fail("syntax", "unrecognized trailing material", p.tokens[p.pos].text, p.at())
+		}
+		d.preparations, d.prepBase = local, base
+		return d, p.err
+	} else if p.eat("Iterate from") {
+		d.repetition = &rawRepetition{initial: p.scalarRef()}
+		p.need("using")
+		if u := p.stateTransitionTerm(true); u != nil {
+			d.repetition.transition = *u
+		}
+		p.need(".")
+		stopStart := p.pos
+		p.need("After each update, stop if")
+		left := p.accumulationObservation()
+		relation := p.term("integer_relation", true)
+		limit := p.scalarRef()
+		p.need(".")
+		if relation != nil {
+			d.repetition.stop = &rawAccumulationStop{origin: p.span(stopStart), left: left, relation: *relation, limit: limit}
+		}
+		if p.eat("Return the final accumulated value") {
+		} else if p.eat("Collect each updated accumulated value into a fresh sequence") {
+			d.repetition.prefix = true
+		} else if p.eat("Return") {
+			if p.accumulationObservationStart() {
+				d.repetition.finalObservation = p.accumulationObservation()
+			} else {
+				p.fail("syntax", "expected an iteration result policy", p.tokens[p.pos].text, p.at())
+			}
+		} else if p.eat("Collect") {
+			d.repetition.prefix = true
+			if p.accumulationObservationStart() {
+				d.repetition.prefixObservation = p.accumulationObservation()
+			} else {
+				p.fail("syntax", "expected an iteration observation", p.tokens[p.pos].text, p.at())
+			}
+			p.need("after each update into a fresh sequence")
+		} else {
+			p.fail("syntax", "expected an iteration result policy", p.tokens[p.pos].text, p.at())
+		}
+		p.need(".")
+		d.origin = p.span(start)
+		d.inputs = []rawRef{d.repetition.initial, limit}
 		if p.err == nil && p.tokens[p.pos].text != "<eof>" && !(p.boundary == "otherwise" && p.matches("Otherwise")) {
 			p.fail("syntax", "unrecognized trailing material", p.tokens[p.pos].text, p.at())
 		}

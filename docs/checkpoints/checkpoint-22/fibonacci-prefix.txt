@@ -1,0 +1,1 @@
+Iterate from the initial pair using Fibonacci progression. After each update, stop if the first component of the accumulated value is greater than the limit. Collect the first component of the accumulated value after each update into a fresh sequence.

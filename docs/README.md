@@ -6,8 +6,8 @@ This index separates current entry points, historical checkpoint records, and de
 
 - [README](../README.md) — project overview, commands, and public entry points.
 - [Checkpoint 1 language specification](checkpoints/checkpoint-1/SPEC.md) — grammar and behavior of the original expression language.
-- [Latest checkpoint](checkpoints/checkpoint-21/CHECKPOINT-21.md) — scalar observations of accumulated state.
-- [Latest execution evidence](checkpoints/checkpoint-21/EXECUTION.md) — checkpoint 21 runtime and verification coverage.
+- [Latest checkpoint](checkpoints/checkpoint-22/CHECKPOINT-22.md) — state-driven repetition without an input sequence.
+- [Latest execution evidence](checkpoints/checkpoint-22/EXECUTION.md) — checkpoint 22 runtime and verification coverage.
 
 ## Checkpoint history
 
@@ -35,6 +35,7 @@ This index separates current entry points, historical checkpoint records, and de
 | 19 | [Checkpoint 19](checkpoints/checkpoint-19/CHECKPOINT-19.md) | [Execution](checkpoints/checkpoint-19/EXECUTION.md) |
 | 20 | [Checkpoint 20](checkpoints/checkpoint-20/CHECKPOINT-20.md) | [Execution](checkpoints/checkpoint-20/EXECUTION.md) |
 | 21 | [Checkpoint 21](checkpoints/checkpoint-21/CHECKPOINT-21.md) | [Execution](checkpoints/checkpoint-21/EXECUTION.md) |
+| 22 | [Checkpoint 22](checkpoints/checkpoint-22/CHECKPOINT-22.md) | [Execution](checkpoints/checkpoint-22/EXECUTION.md) |
 
 ## Proposals and reviews
 

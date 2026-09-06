@@ -35,6 +35,33 @@ func unaryIntegerParticipant(t Term) (string, bool) {
 	return input, input != ""
 }
 
+// stateTransitionParticipant recognizes the two bounded state -> state frames.
+// The role name is metadata, not vocabulary spelling or an assumed formal ID.
+func stateTransitionParticipant(t Term) (string, string, bool) {
+	if t.Category != "integer_concept" || t.Operation != "produce" || len(t.Participants) != 2 {
+		return "", "", false
+	}
+	var role, typ string
+	for _, p := range t.Participants {
+		if p.Name == "result" {
+			typ = p.Type
+		} else if role == "" {
+			role = p.Name
+		} else {
+			return "", "", false
+		}
+	}
+	if role == "" || (typ != "int64" && typ != "pair<int64,int64>") {
+		return "", "", false
+	}
+	for _, p := range t.Participants {
+		if p.Name == role && p.Type == typ {
+			return role, typ, true
+		}
+	}
+	return "", "", false
+}
+
 // binaryIntegerParticipants recognizes exactly the bounded accumulation frame.
 // Names are semantic roles, so metadata order cannot alter argument mapping.
 func binaryIntegerParticipants(t Term) (map[string]string, bool) {

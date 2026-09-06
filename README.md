@@ -76,4 +76,4 @@ for adversarially deep or expensive inputs. See the
 [checkpoint 1 handoff](docs/checkpoints/checkpoint-1/CHECKPOINT-1.md) and [language specification](docs/checkpoints/checkpoint-1/SPEC.md).
 
 Later checkpoint documents describe the separate engineering composition model;
-the [checkpoint 14 handoff](docs/checkpoints/checkpoint-14/CHECKPOINT-14.md) is the latest record.
+the [checkpoint 22 handoff](docs/checkpoints/checkpoint-22/CHECKPOINT-22.md) is the latest record.
