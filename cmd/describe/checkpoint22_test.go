@@ -17,6 +17,7 @@ func TestCheckpoint22IterationCLI(t *testing.T) {
 		{"doubling-prefix.txt", "doubling-inputs.json", "sequence<int64>", []any{float64(2), float64(4), float64(8)}},
 		{"fibonacci-prefix.txt", "fibonacci-inputs.json", "sequence<int64>", []any{float64(1), float64(1), float64(2), float64(3), float64(5), float64(8), float64(13), float64(21)}},
 		{"fibonacci-final.txt", "fibonacci-inputs.json", "pair<int64,int64>", []any{float64(21), float64(34)}},
+		{"fibonacci-observed.txt", "fibonacci-inputs.json", "int64", float64(34)},
 		{"fibonacci-prefix.txt", "initial-above-inputs.json", "sequence<int64>", []any{float64(20)}},
 	} {
 		args := append([]string{"-source", "../../docs/checkpoints/checkpoint-22/" + tc.source}, base...)
