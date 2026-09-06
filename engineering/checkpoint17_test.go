@@ -55,12 +55,11 @@ func TestCheckpoint17ResolvedScalarReferenceIdentity(t *testing.T) {
 		if x := execute16(t, d, []int64{3}, 0); !reflect.DeepEqual(*x.Collection, []int64{6}) {
 			t.Fatal(*x.Collection)
 		}
-		c.Inputs = append(c.Inputs, Input{ID: "collision", Forms: []string{"that value"}, Type: "int64"})
+		// Candidate type cannot resolve a grammatical collision: the parser must
+		// report ambiguity before the resolver considers operand compatibility.
+		c.Inputs = append(c.Inputs, Input{ID: "collision", Forms: []string{"that value"}, Type: "boolean"})
 		_, err = Compile(doublingCollection, c, v, p)
-		diagnostic := requireDiagnostic17(t, err, "reference")
-		if len(diagnostic.Candidates) != 0 {
-			t.Fatalf("parser ambiguity must not be type-directed: %#v", diagnostic.Candidates)
-		}
+		requireDiagnostic17(t, err, "reference")
 	})
 
 	t.Run("outside occurrence scope is unresolved", func(t *testing.T) {

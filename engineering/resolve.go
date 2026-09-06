@@ -255,6 +255,9 @@ func (r *resolver) resolve(d *rawDocument) error {
 	if d.conditional != nil {
 		return r.resolveConditional(d)
 	}
+	if d.accumulation != nil {
+		return r.resolveSequentialAccumulation(d)
+	}
 	if d.aggregation != nil {
 		return r.resolveAggregation(d)
 	}
@@ -445,6 +448,72 @@ func (r *resolver) resolve(d *rawDocument) error {
 	}
 	var err error
 	r.out.Body, err = r.bindSequences(outcomeBindings, root)
+	if err != nil {
+		return err
+	}
+	return r.enclosePreparations(d)
+}
+
+func (r *resolver) resolveSequentialAccumulation(d *rawDocument) error {
+	a := d.accumulation
+	src, err := r.participant(a.source, "sequence<int64>")
+	if err != nil {
+		return err
+	}
+	initial, err := r.scalar(a.initial)
+	if err != nil {
+		return err
+	}
+	roles, ok := binaryIntegerParticipants(a.update.term)
+	if !ok || a.update.term.Realization == nil {
+		return &Diagnostic{Category: "type", Message: "accumulation update requires an int64, int64 to int64 concept", At: a.update.origin}
+	}
+	resultType, property := "int64", "accumulate_final"
+	if a.prefix {
+		resultType, property = "sequence<int64>", "accumulate_prefix"
+	}
+	root := &Node{Kind: "value_scope", Type: resultType, ID: r.id("accumulation"), Origins: []Origin{d.origin, vo(a.update.term)}}
+	if a.prefix {
+		root.Rule = &Commitment{"copy_on_return", d.origin}
+	} else {
+		root.Rule = &Commitment{"copy_value", d.origin}
+	}
+	r.out.Outcome = Outcome{Property: property, Participants: []Reference{src, initial}, Origins: root.Origins}
+	acc := Binder{ID: r.id("accumulator"), Type: "int64", Origin: a.initial.origin}
+	accRef := Reference{ID: acc.ID, Type: "int64", Origin: a.initial.origin}
+	createAcc := &Node{Kind: "create_accumulator", Type: "unit", Binder: &acc, Target: root.ID, Source: &initial, Origins: root.Origins}
+	tr, current := r.traverse(src, d.origin, nil)
+	update, err := r.instantiate(*a.update.term.Realization, map[string]Reference{roles["accumulated"]: accRef, roles["current"]: current}, a.update.origin)
+	if err != nil {
+		return err
+	}
+	update.Origins = append(update.Origins, vo(a.update.term))
+	updated := Binder{ID: r.id("updatedResult"), Type: "int64", Origin: a.update.origin}
+	updatedRef := Reference{ID: updated.ID, Type: "int64", Origin: a.update.origin}
+	replace := &Node{Kind: "replace_accumulator", Type: "unit", Source: &accRef, Right: &updatedRef, Origins: []Origin{a.update.origin, vo(a.update.term)}}
+	boundUpdate, err := r.consumeResult(update, updated, replace, a.update.origin)
+	if err != nil {
+		return err
+	}
+	root.Items = []*Node{createAcc}
+	if a.prefix {
+		s, createStore := r.create("sequence", d.origin)
+		s.Owner = root.ID
+		s.Lifetime = Commitment{"private_until_scope_returns", d.origin}
+		appendUpdated := r.update(s, accRef, d.origin)
+		step := unit("sequence", d.origin)
+		phase := r.defaultChoice("phase_order")
+		step.Rule = &phase
+		step.Items = []*Node{boundUpdate, appendUpdated}
+		tr.Items = []*Node{step}
+		ret := &Node{Kind: "return_value", Type: "sequence<int64>", Source: &Reference{ID: s.ID, Type: s.Type, Origin: d.origin}, Rule: &Commitment{"copy_on_return", d.origin}, Origins: root.Origins}
+		root.Items = append(root.Items, createStore, tr, ret)
+	} else {
+		tr.Items = []*Node{boundUpdate}
+		ret := &Node{Kind: "return_integer", Type: "int64", Source: &accRef, Origins: root.Origins}
+		root.Items = append(root.Items, tr, ret)
+	}
+	r.out.Body, err = r.bindSequences(r.sequenceBindings, root)
 	if err != nil {
 		return err
 	}

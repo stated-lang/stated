@@ -131,6 +131,11 @@ func newDefinitionLibrary(v Vocabulary, p Profile) (*definitionLibrary, error) {
 				if _, unary := unaryIntegerParticipant(term); unary && (len(d.Participants) != 1 || d.Participants[0].Type != "int64" || d.Participants[0].Access != "read_only") {
 					return nil, definitionError("definition_type", d.ID, "unary integer concept requires one read-only int64 formal and an int64 result")
 				}
+				if _, binary := binaryIntegerParticipants(term); binary {
+					if len(d.Participants) != 2 || d.Participants[0].Type != "int64" || d.Participants[1].Type != "int64" || d.Participants[0].Access != "read_only" || d.Participants[1].Access != "read_only" {
+						return nil, definitionError("definition_type", d.ID, "binary integer concept requires two read-only int64 formals and an int64 result")
+					}
+				}
 				if _, err := l.bind(x, actuals); err != nil {
 					return nil, err
 				}

@@ -1,0 +1,1 @@
+First compute the number of values in the source input. Then Accumulate the source input values in encounter order, starting from that number, using running addition. Collect each updated accumulated value into a fresh sequence.

@@ -229,6 +229,9 @@ func validate(v Vocabulary, p Profile, c Context) error {
 			if _, unary := unaryIntegerParticipant(t); unary {
 				ok, matchesFrame = true, true
 			}
+			if _, binary := binaryIntegerParticipants(t); binary {
+				ok, matchesFrame = true, true
+			}
 		}
 		if !ok || !matchesFrame {
 			return metadataError(path, "unsupported category, operation, or participant frame")

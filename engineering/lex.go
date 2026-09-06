@@ -116,10 +116,20 @@ type rawDocument struct {
 	production   *termUse
 	retention    *termUse
 	scalarReturn *rawScalar
+	accumulation *rawAccumulation
 	outcome      Term
 	origin       Origin
 	inputs       []rawRef
 	activities   []*rawActivity
+}
+
+// rawAccumulation is the single bounded sequential state-transition form.  Its
+// update is an ordinary binary integer concept; prefix only selects publication.
+type rawAccumulation struct {
+	source  rawRef
+	initial rawRef
+	update  termUse
+	prefix  bool
 }
 type rawChoice struct {
 	origin      Origin
@@ -254,6 +264,44 @@ func (p *parser) term(category string, required bool) *termUse {
 	}
 	return nil
 }
+
+func (p *parser) binaryIntegerTerm(required bool) *termUse {
+	if p.err != nil {
+		return nil
+	}
+	start := p.pos
+	type match struct {
+		term Term
+		end  int
+	}
+	var matches []match
+	for _, t := range p.v.Terms {
+		if _, ok := binaryIntegerParticipants(t); !ok {
+			continue
+		}
+		for _, f := range t.Forms {
+			p.pos = start
+			if p.eat(f) {
+				matches = append(matches, match{t, p.pos})
+			}
+		}
+	}
+	p.pos = start
+	if len(matches) != 1 {
+		if required {
+			d := &Diagnostic{Category: "reference", Message: "accumulation update needs exactly one declared binary integer concept", Reference: p.tokens[start].text, At: p.at()}
+			for _, m := range matches {
+				d.Candidates = append(d.Candidates, Candidate{ID: m.term.ID, Declaration: vo(m.term)})
+			}
+			if p.err == nil {
+				p.err = d
+			}
+		}
+		return nil
+	}
+	p.pos = matches[0].end
+	return &termUse{matches[0].term, p.span(start)}
+}
 func (p *parser) ref(group bool) rawRef {
 	start := p.pos
 	matches := []rawRef{}
@@ -382,6 +430,32 @@ func (p *parser) document() (*rawDocument, error) {
 		d.scalarReturn = p.scalarExpression(false)
 		d.origin = p.span(start)
 		p.need(".")
+		if p.err == nil && p.tokens[p.pos].text != "<eof>" && !(p.boundary == "otherwise" && p.matches("Otherwise")) {
+			p.fail("syntax", "unrecognized trailing material", p.tokens[p.pos].text, p.at())
+		}
+		d.preparations, d.prepBase = local, base
+		return d, p.err
+	} else if p.eat("Accumulate") {
+		d.accumulation = &rawAccumulation{}
+		d.accumulation.source = p.sequenceRef(false)
+		p.term("values", d.accumulation.source.expr == nil && d.accumulation.source.prepared == 0)
+		p.need("in encounter order, starting from")
+		d.accumulation.initial = p.scalarRef()
+		p.need(", using")
+		if u := p.binaryIntegerTerm(true); u != nil {
+			d.accumulation.update = *u
+		}
+		p.need(".")
+		if p.eat("Return the final accumulated value") {
+			d.accumulation.prefix = false
+		} else if p.eat("Collect each updated accumulated value into a fresh sequence") {
+			d.accumulation.prefix = true
+		} else {
+			p.fail("syntax", "expected an accumulation result policy", p.tokens[p.pos].text, p.at())
+		}
+		p.need(".")
+		d.origin = p.span(start)
+		d.inputs = []rawRef{d.accumulation.source, d.accumulation.initial}
 		if p.err == nil && p.tokens[p.pos].text != "<eof>" && !(p.boundary == "otherwise" && p.matches("Otherwise")) {
 			p.fail("syntax", "unrecognized trailing material", p.tokens[p.pos].text, p.at())
 		}

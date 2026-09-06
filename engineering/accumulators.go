@@ -22,7 +22,11 @@ func (e *evaluator) preflightScalar(n *Node) error {
 	bad := func() error { return e.fail("execution_unsupported", "invalid scalar operation contract", n) }
 	switch n.Kind {
 	case "create_accumulator":
-		if n.Type != "unit" || n.Binder == nil || n.Binder.ID == "" || n.Binder.Type != "int64" || n.Target == "" || n.Integer == nil || *n.Integer != 0 {
+		if n.Type != "unit" || n.Binder == nil || n.Binder.ID == "" || n.Binder.Type != "int64" || n.Target == "" || (n.Integer == nil) == (n.Source == nil) || n.Source != nil && n.Source.Type != "int64" {
+			return bad()
+		}
+	case "replace_accumulator":
+		if n.Type != "unit" || n.Source == nil || n.Source.Type != "int64" || n.Right == nil || n.Right.Type != "int64" || len(n.Items) != 0 {
 			return bad()
 		}
 	case "checked_add_store":
@@ -55,10 +59,33 @@ func (e *evaluator) evalScalar(n *Node, env *activation, id uint64) (flow, error
 		if _, exists := owner.values[n.Binder.ID]; exists {
 			return flow{}, e.fail("execution_state", "accumulator is already initialized", n)
 		}
-		accumulator := &runtimeAccumulator{id: n.Binder.ID, activation: id, value: *n.Integer, declaration: n}
+		value := int64(0)
+		if n.Integer != nil {
+			value = *n.Integer
+		} else {
+			operand, err := e.scalar(n.Source, env, n)
+			if err != nil {
+				return flow{}, err
+			}
+			value = operand.Value
+		}
+		accumulator := &runtimeAccumulator{id: n.Binder.ID, activation: id, value: value, declaration: n}
 		owner.values[accumulator.id] = cell{scalar: true, accumulator: accumulator}
 		owner.accumulators = append(owner.accumulators, accumulator)
 		e.emit(n, id, TraceEvent{Kind: "accumulator_initialize", Source: accumulator.id, SourceActivation: id, Value: intValue(accumulator.value), Target: n.Target, TargetActivation: owner.id})
+		return flow{}, nil
+	case "replace_accumulator":
+		prior, ok := env.lookup(n.Source.ID)
+		if !ok || prior.accumulator == nil {
+			return flow{}, e.fail("execution_state", "replacement requires a private accumulator", n)
+		}
+		updated, err := e.scalar(n.Right, env, n)
+		if err != nil {
+			return flow{}, err
+		}
+		old := prior.accumulator.value
+		prior.accumulator.value = updated.Value
+		e.emit(n, id, TraceEvent{Kind: "accumulator_replace", Source: prior.accumulator.id, SourceActivation: prior.accumulator.activation, Prior: intValue(old), Value: intValue(updated.Value)})
 		return flow{}, nil
 	case "integer_literal":
 		return flow{kind: integerResult, integer: *n.Integer}, nil

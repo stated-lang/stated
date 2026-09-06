@@ -30,6 +30,25 @@ func unaryIntegerParticipant(t Term) (string, bool) {
 	return input, input != ""
 }
 
+// binaryIntegerParticipants recognizes exactly the bounded accumulation frame.
+// Names are semantic roles, so metadata order cannot alter argument mapping.
+func binaryIntegerParticipants(t Term) (map[string]string, bool) {
+	if t.Category != "integer_concept" || t.Operation != "produce" || len(t.Participants) != 3 {
+		return nil, false
+	}
+	want := map[string]string{"accumulated": "int64", "current": "int64", "result": "int64"}
+	seen := map[string]string{}
+	for _, p := range t.Participants {
+		seen[p.Name] = p.Type
+	}
+	for role, typ := range want {
+		if seen[role] != typ {
+			return nil, false
+		}
+	}
+	return map[string]string{"accumulated": "accumulated", "current": "current"}, true
+}
+
 func (p *parser) scalarExpression(current bool) *rawScalar {
 	start := p.pos
 	if p.eat("the sum of") {

@@ -1,0 +1,1 @@
+First compute the prefix values of the input. Then sum those prefixes in encounter order. Include every occurrence.
