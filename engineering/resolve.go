@@ -885,6 +885,39 @@ func (r *resolver) resolveScalarExpressionWithState(x *rawScalar, current, state
 	if x.literal != nil {
 		return &Node{Kind: "integer_literal", Type: "int64", ID: r.id("integerLiteral"), Integer: x.literal, Origins: []Origin{x.origin}}, nil
 	}
+	if x.concept != nil {
+		parameterRole, sourceRole, parameterized := parameterizedIntegerParticipants(x.concept.term)
+		if parameterized {
+			if x.concept.term.Realization == nil {
+				return nil, &Diagnostic{Category: "realization", Message: "parameterized integer concept requires an ordinary realization", At: x.concept.origin}
+			}
+			parameter, err := r.resolveScalarExpressionWithState(x.operand, current, state)
+			if err != nil {
+				return nil, err
+			}
+			if parameter.Type != "int64" {
+				return nil, &Diagnostic{Category: "type", Message: "parameterized integer concept parameter must return int64", At: x.operand.origin}
+			}
+			if x.sequence == nil {
+				return nil, &Diagnostic{Category: "syntax", Message: "parameterized integer concept requires a sequence source", At: x.origin}
+			}
+			if x.sequence.expr != nil && x.sequence.expr.concept != nil {
+				return nil, &Diagnostic{Category: "type", Message: "parameterized integer concept source must be an existing sequence reference; prepare computed sequence expressions first", At: x.sequence.origin}
+			}
+			source, err := r.participant(*x.sequence, "sequence<int64>")
+			if err != nil {
+				return nil, err
+			}
+			binder := Binder{ID: r.id("integerParameter"), Type: "int64", Origin: x.operand.origin}
+			actual := Reference{ID: binder.ID, Type: "int64", Origin: x.operand.origin}
+			instance, err := r.instantiate(*x.concept.term.Realization, map[string]Reference{parameterRole: actual, sourceRole: source}, x.concept.origin)
+			if err != nil {
+				return nil, err
+			}
+			instance.Origins = append(instance.Origins, vo(x.concept.term))
+			return r.consumeResult(parameter, binder, instance, x.origin)
+		}
+	}
 	if x.sequence != nil {
 		if x.sequence.expr != nil && x.sequence.expr.concept != nil {
 			return nil, &Diagnostic{Category: "type", Message: x.observation + " sequence source must be an existing sequence reference; prepare computed sequence expressions first", At: x.sequence.origin}

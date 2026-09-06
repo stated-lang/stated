@@ -72,7 +72,7 @@ type Profile struct {
 // Frames seal the semantic operations and categories, not technical spellings.
 // The manifest supplies all admitted spellings; no executable callbacks exist.
 var frames = map[string]map[string][]Participant{
-	"integer_concept":     {"produce": {{"source", "sequence<int64>"}, {"result", "int64"}}},
+	"integer_concept":     {"produce": {{"source", "sequence<int64>"}, {"result", "int64"}}, "parameterized_produce": {{"parameter", "int64"}, {"source", "sequence<int64>"}, {"result", "int64"}}},
 	"aggregation":         {"accumulate_scalar": {{"source", "sequence<int64>"}, {"result", "int64"}}},
 	"inclusion":           {"include": {{"value", "int64"}}},
 	"sequence_concept":    {"produce": {{"source", "sequence<int64>"}, {"result", "sequence<int64>"}}, "parameterized_produce": {{"parameter", "int64"}, {"source", "sequence<int64>"}, {"result", "sequence<int64>"}}},

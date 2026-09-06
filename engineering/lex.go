@@ -226,7 +226,8 @@ func (p *parser) preparationExpression() rawPreparation {
 	var choices []choice
 	for _, term := range p.v.Terms {
 		_, unary := unaryIntegerParticipant(term)
-		if term.Category != "sequence_concept" && !(term.Category == "integer_concept" && !unary) {
+		_, _, parameterized := parameterizedIntegerParticipants(term)
+		if term.Category != "sequence_concept" && !(term.Category == "integer_concept" && !unary && !parameterized) {
 			continue
 		}
 		for _, form := range term.Forms {

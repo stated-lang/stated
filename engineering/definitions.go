@@ -153,6 +153,16 @@ func newDefinitionLibrary(v Vocabulary, p Profile) (*definitionLibrary, error) {
 						}
 					}
 				}
+				if _, _, parameterized := parameterizedIntegerParticipants(term); parameterized {
+					if len(d.Participants) != 2 || d.Result != "int64" {
+						return nil, definitionError("definition_type", d.ID, "parameterized integer concept requires two formals and an int64 result")
+					}
+					for _, formal := range d.Participants {
+						if formal.Access != "read_only" {
+							return nil, definitionError("definition_type", d.ID, "parameterized integer concept requires read-only formals")
+						}
+					}
+				}
 				if _, binary := binaryIntegerParticipants(term); binary {
 					if len(d.Participants) != 2 || d.Participants[0].Type != "int64" || d.Participants[1].Type != "int64" || d.Participants[0].Access != "read_only" || d.Participants[1].Access != "read_only" {
 						return nil, definitionError("definition_type", d.ID, "binary integer concept requires two read-only int64 formals and an int64 result")

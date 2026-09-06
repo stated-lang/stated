@@ -38,6 +38,26 @@ func unaryIntegerParticipant(t Term) (string, bool) {
 	return input, input != ""
 }
 
+// parameterizedIntegerParticipants recognizes the bounded scalar concept
+// frame added at checkpoint 33. Semantic role names, rather than phrase text,
+// declaration order, definition identity, or formal names, select arguments.
+func parameterizedIntegerParticipants(t Term) (string, string, bool) {
+	if t.Category != "integer_concept" || t.Operation != "parameterized_produce" || len(t.Participants) != 3 {
+		return "", "", false
+	}
+	roles := map[string]string{}
+	for _, participant := range t.Participants {
+		if _, duplicate := roles[participant.Name]; duplicate {
+			return "", "", false
+		}
+		roles[participant.Name] = participant.Type
+	}
+	if roles["parameter"] != "int64" || roles["source"] != "sequence<int64>" || roles["result"] != "int64" {
+		return "", "", false
+	}
+	return "parameter", "source", true
+}
+
 // stateTransitionParticipant recognizes the two bounded unary state -> state
 // frames.
 // The role name is metadata, not vocabulary spelling or an assumed formal ID.
@@ -149,7 +169,9 @@ func (p *parser) accumulationObservationStart() bool {
 	start := p.pos
 	defer func() { p.pos = start }()
 	for _, term := range p.v.Terms {
-		if _, ok := unaryIntegerParticipant(term); !ok {
+		_, unary := unaryIntegerParticipant(term)
+		_, _, parameterized := parameterizedIntegerParticipants(term)
+		if !unary && !parameterized {
 			continue
 		}
 		for _, form := range term.Forms {
@@ -236,7 +258,9 @@ func (p *parser) scalarExpressionInScope(current, accumulated bool) *rawScalar {
 		choices = append(choices, choice{ref: &r, end: s.end})
 	}
 	for _, t := range p.v.Terms {
-		if _, ok := unaryIntegerParticipant(t); !ok {
+		_, unary := unaryIntegerParticipant(t)
+		_, _, parameterized := parameterizedIntegerParticipants(t)
+		if !unary && !parameterized {
 			continue
 		}
 		for _, form := range t.Forms {
@@ -272,6 +296,12 @@ func (p *parser) scalarExpressionInScope(current, accumulated bool) *rawScalar {
 	}
 	if c.ref != nil {
 		return &rawScalar{origin: p.span(start), ref: c.ref}
+	}
+	if _, _, parameterized := parameterizedIntegerParticipants(c.concept.term); parameterized {
+		parameter := p.scalarExpressionInScope(current, accumulated)
+		p.need("in")
+		sequence := p.sequenceRef(false)
+		return &rawScalar{origin: p.span(start), concept: c.concept, operand: parameter, sequence: &sequence}
 	}
 	return &rawScalar{origin: p.span(start), concept: c.concept, operand: p.scalarExpressionInScope(current, accumulated)}
 }

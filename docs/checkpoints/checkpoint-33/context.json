@@ -1,0 +1,8 @@
+{
+  "inputs": [
+    {"id":"input","forms":["the input"],"type":"sequence<int64>"},
+    {"id":"reference","forms":["the reference sequence"],"type":"sequence<int64>"},
+    {"id":"candidate","forms":["the candidate"],"type":"int64"},
+    {"id":"threshold","forms":["the threshold"],"type":"int64"}
+  ]
+}
