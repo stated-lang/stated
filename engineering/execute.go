@@ -356,6 +356,15 @@ func (e *evaluator) preflight(n *Node, path string) error {
 		if n.Left == nil || n.Right == nil || n.Rule == nil || n.Rule.Value != "exact_int64" {
 			return unsupported("unsupported comparison")
 		}
+	case "not", "and":
+		if n.Type != "boolean" || (n.Kind == "not" && len(n.Items) != 1) || (n.Kind == "and" && len(n.Items) < 2) {
+			return unsupported("invalid boolean condition arity or result type")
+		}
+		for _, child := range n.Items {
+			if child == nil || child.Type != "boolean" {
+				return unsupported("condition requires boolean operands")
+			}
+		}
 	case "branch":
 		if n.Test == nil || n.Then == nil {
 			return unsupported("branch requires a test and true path")
@@ -616,6 +625,23 @@ func (e *evaluator) eval(n *Node, env *activation) (flow, error) {
 		}
 		e.emit(n, id, TraceEvent{Kind: n.Kind, Left: &left, Right: &right, Result: boolValue(result)})
 		return flow{kind: booleanResult, value: result}, nil
+	case "not", "and":
+		for _, child := range n.Items {
+			condition, err := e.eval(child, env)
+			if err != nil {
+				return flow{}, err
+			}
+			if condition.kind != booleanResult {
+				return flow{}, e.fail("execution_state", "condition did not return boolean", n)
+			}
+			if n.Kind == "not" {
+				return flow{kind: booleanResult, value: !condition.value}, nil
+			}
+			if !condition.value {
+				return flow{kind: booleanResult, value: false}, nil
+			}
+		}
+		return flow{kind: booleanResult, value: true}, nil
 	case "branch":
 		condition, err := e.eval(n.Test, env)
 		if err != nil || condition.kind == targetedStop {

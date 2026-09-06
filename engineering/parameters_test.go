@@ -418,6 +418,8 @@ func TestParameterizedForwardingAndDistinctActuals(t *testing.T) {
 		}
 		c.Inputs = c.Inputs[:2]
 		c.Inputs = append(c.Inputs, Input{ID: "low", Forms: []string{"the lower bound"}, Type: "int64"}, Input{ID: "high", Forms: []string{"the upper bound"}, Type: "int64"})
+		// Binding probe only: the declared shared-value outcome and candidate-membership
+		// strategy differ. Its overall result does not establish outcome conformance.
 		source := "Determine whether the forwarded values above the lower bound in the input sequence and the forwarded values above the upper bound in the input sequence share a value by searching the input sequence in encounter order for a value equal to the candidate. Stop at the first matching value."
 		d := sequenceCompile(t, source, c, v, p)
 		producers := sequenceProducers(d)

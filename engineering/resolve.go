@@ -411,25 +411,14 @@ func (r *resolver) resolveProduction(d *rawDocument) error {
 	insert := r.update(s, value, d.retention.origin)
 	insert.Origins = append(insert.Origins, vo(d.retention.term))
 	tr.Items = []*Node{insert}
-	if a.test != nil {
-		var test *Node
-		retainOnTrue := a.test.kind == "integer_comparison"
-		if retainOnTrue {
-			right, e := r.input(a.test.ref, "int64")
-			if e != nil {
-				return e
-			}
-			test = &Node{Kind: a.test.term.Operation, Type: "boolean", Left: &value, Right: &right,
-				Rule: &Commitment{"exact_int64", vo(a.test.term)}, Origins: []Origin{a.test.origin, vo(a.test.term)}}
-		} else {
-			test, err = r.membership(value, s, a.test)
-			if err != nil {
-				return err
-			}
+	if a.condition != nil {
+		test, e := r.retentionCondition(a.condition, value, s)
+		if e != nil {
+			return e
 		}
-		branch := r.conditionalRetention(test, insert, retainOnTrue, d.retention.origin)
-		tr.Items = []*Node{branch}
+		tr.Items = []*Node{r.conditionalRetention(test, insert, d.retention.origin)}
 	}
+
 	ret := &Node{Kind: "return_value", Type: s.Type, Source: &Reference{ID: s.ID, Type: s.Type, Origin: d.origin},
 		Rule: &Commitment{"copy_on_return", vo(d.production.term)}, Origins: root.Origins}
 	root.Items = []*Node{create, tr, ret}
@@ -447,9 +436,8 @@ func (r *resolver) consumeResult(producer *Node, binder Binder, consumer *Node, 
 	return &Node{Kind: "bind_result", Type: consumer.Type, Binder: &binder, Items: []*Node{producer, consumer}, Origins: []Origin{use}}, nil
 }
 
-// Both retention forms share traversal, condition evaluation, and insertion.
-// Absence reverses membership's polarity; integer relations retain on true.
-func (r *resolver) conditionalRetention(test, insert *Node, onTrue bool, origin Origin) *Node {
+// Every condition has retention polarity; insertion occurs only after success.
+func (r *resolver) conditionalRetention(test, insert *Node, origin Origin) *Node {
 	branch := unit("branch", origin)
 	branch.Origins = append(branch.Origins, test.Origins...)
 	branch.Test = test
@@ -457,8 +445,31 @@ func (r *resolver) conditionalRetention(test, insert *Node, onTrue bool, origin 
 	phase := r.defaultChoice("phase_order")
 	skip.Rule = &phase
 	branch.Then, branch.Else = insert, skip
-	if !onTrue {
-		branch.Then, branch.Else = skip, insert
-	}
 	return branch
+}
+
+func (r *resolver) retentionCondition(c *rawCondition, value Reference, store *Store) (*Node, error) {
+	items := []*Node{}
+	for _, atom := range c.atoms {
+		var test *Node
+		if atom.kind == "integer_comparison" {
+			right, err := r.input(atom.ref, "int64")
+			if err != nil {
+				return nil, err
+			}
+			test = &Node{Kind: atom.term.Operation, Type: "boolean", Left: &value, Right: &right,
+				Rule: &Commitment{"exact_int64", vo(atom.term)}, Origins: []Origin{atom.origin, vo(atom.term)}}
+		} else {
+			membership, err := r.membership(value, store, atom)
+			if err != nil {
+				return nil, err
+			}
+			test = &Node{Kind: "not", Type: "boolean", Items: []*Node{membership}, Origins: []Origin{atom.origin, vo(atom.term)}}
+		}
+		items = append(items, test)
+	}
+	if len(items) == 1 {
+		return items[0], nil
+	}
+	return &Node{Kind: "and", Type: "boolean", Items: items, Origins: []Origin{c.origin}}, nil
 }

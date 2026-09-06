@@ -185,8 +185,10 @@ done
 The wrapper body is compiled directly with public Compile under its declared
 reference forms, returning [7,8,7]. A test-only vocabulary term then realizes the
 wrapper through ordinary definition metadata. A reachable binary outcome contains
-two wrapper instances supplied with different threshold inputs. Their wrapper and
-nested selection bindings are respectively input:low/input:low and
+two wrapper instances supplied with different threshold inputs. This is a binding
+probe: its declared shared-value outcome differs from its candidate-membership
+strategy, so its overall result does not establish outcome conformance. Their
+wrapper and nested selection bindings are respectively input:low/input:low and
 input:high/input:high. Trace operands read five 4s and five 7s; each wrapper and
 its nested selection insert exactly [7,8,7] or [8], and returns have lengths
 3,3,1,1. Resolved instance IDs and runtime activations remain distinct.

@@ -60,7 +60,13 @@ type rawTest struct {
 	ref    rawRef
 	lookup *termUse
 }
+type rawCondition struct {
+	origin Origin
+	atoms  []*rawTest
+}
+
 type rawActivity struct {
+	condition   *rawCondition
 	kind        string
 	link        *Origin
 	origin      Origin
@@ -419,22 +425,15 @@ func (p *parser) production(u *termUse, start int) (*rawDocument, error) {
 		p.need("each")
 		p.term("value", true)
 		p.need("only when it")
-		if relation := p.term("integer_relation", false); relation != nil {
-			a.test = &rawTest{kind: "integer_comparison", term: relation.term, origin: relation.origin, ref: p.ref(false)}
-		} else {
-			absent := p.term("absence", true)
-			p.need("from")
-			ref := p.term("retention_reference", true)
-			if absent != nil && ref != nil {
-				a.test = &rawTest{kind: "membership", term: absent.term, origin: absent.origin,
-					ref: rawRef{text: ref.term.Canonical, origin: ref.origin, storeKind: ref.term.Operation, scope: "result"}}
-			}
-			p.need(", using")
-			lookup := p.term("lookup", true)
-			if a.test != nil {
-				a.test.lookup = lookup
-			}
+		start := p.pos
+		condition := &rawCondition{}
+		condition.atoms = append(condition.atoms, p.retentionAtom())
+		for p.err == nil && (p.eat(", and") || p.eat("and")) {
+			p.need("it")
+			condition.atoms = append(condition.atoms, p.retentionAtom())
 		}
+		condition.origin = p.span(start)
+		a.condition = condition
 	}
 	p.need(".")
 	if p.err == nil && p.tokens[p.pos].text != "<eof>" {
@@ -445,4 +444,22 @@ func (p *parser) production(u *termUse, start int) (*rawDocument, error) {
 		return nil, p.err
 	}
 	return d, nil
+}
+
+// An atom consumes its own lookup modifier. Only the enclosing repeated
+// relationship consumes conjunction separators, independent of atom kind.
+func (p *parser) retentionAtom() *rawTest {
+	if relation := p.term("integer_relation", false); relation != nil {
+		return &rawTest{kind: "integer_comparison", term: relation.term, origin: relation.origin, ref: p.ref(false)}
+	}
+	absent := p.term("absence", true)
+	p.need("from")
+	ref := p.term("retention_reference", true)
+	p.need(", using")
+	lookup := p.term("lookup", true)
+	if absent == nil || ref == nil {
+		return nil
+	}
+	return &rawTest{kind: "membership", term: absent.term, origin: absent.origin,
+		ref: rawRef{text: ref.term.Canonical, origin: ref.origin, storeKind: ref.term.Operation, scope: "result"}, lookup: lookup}
 }
