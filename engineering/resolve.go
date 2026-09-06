@@ -503,12 +503,11 @@ func (r *resolver) resolveSequentialAccumulation(d *rawDocument) error {
 	if !ok || a.update.term.Realization == nil || initial.Type != stateType {
 		return &Diagnostic{Category: "type", Message: "accumulation update must consume and return the initial state type with an int64 current value", At: a.update.origin}
 	}
-	if stateType == "pair<int64,int64>" && (a.prefix || a.stop != nil) {
-		return &Diagnostic{Category: "type", Message: "pair accumulation supports only final results without stopping", At: d.origin}
-	}
 	resultType, property := stateType, "accumulate_final"
 	if a.prefix {
 		resultType, property = "sequence<int64>", "accumulate_prefix"
+	} else if a.finalObservation != nil {
+		resultType = "int64"
 	}
 	root := &Node{Kind: "value_scope", Type: resultType, ID: r.id("accumulation"), Origins: []Origin{d.origin, vo(a.update.term)}}
 	if a.prefix {
@@ -523,6 +522,43 @@ func (r *resolver) resolveSequentialAccumulation(d *rawDocument) error {
 	r.out.Outcome = Outcome{Property: property, Participants: participants, Origins: root.Origins}
 	acc := Binder{ID: r.id("accumulator"), Type: stateType, Origin: a.initial.origin}
 	accRef := Reference{ID: acc.ID, Type: stateType, Origin: a.initial.origin}
+	observation := func(x *rawScalar, position string) (*Node, error) {
+		n, e := r.resolveScalarExpressionWithState(x, nil, &accRef)
+		if e != nil {
+			return nil, e
+		}
+		if n.Type != "int64" {
+			return nil, &Diagnostic{Category: "type", Message: position + " accumulation observation must return int64", At: x.origin}
+		}
+		return n, nil
+	}
+	var finalObservation, prefixObservation, stopObservation *Node
+	if a.finalObservation != nil {
+		finalObservation, err = observation(a.finalObservation, "final")
+		if err != nil {
+			return err
+		}
+	}
+	if a.prefixObservation != nil {
+		prefixObservation, err = observation(a.prefixObservation, "prefix")
+		if err != nil {
+			return err
+		}
+	} else if a.prefix && stateType != "int64" {
+		return &Diagnostic{Category: "type", Message: "whole-state prefix output requires int64 state", At: d.origin}
+	}
+	if a.stop != nil {
+		if a.stop.left.state {
+			if stateType != "int64" {
+				return &Diagnostic{Category: "type", Message: "whole-state stopping requires int64 state", At: a.stop.left.origin}
+			}
+		} else {
+			stopObservation, err = observation(a.stop.left, "stopping")
+			if err != nil {
+				return err
+			}
+		}
+	}
 	createAcc := &Node{Kind: "create_accumulator", Type: "unit", Binder: &acc, Target: root.ID, Source: &initial, Origins: root.Origins}
 	tr, current := r.traverse(src, d.origin, nil)
 	if a.stop != nil {
@@ -541,24 +577,48 @@ func (r *resolver) resolveSequentialAccumulation(d *rawDocument) error {
 		return err
 	}
 	root.Items = []*Node{createAcc}
-	stopBranch := func() *Node {
-		comparison := &Node{Kind: "greater_than", Type: "boolean", Left: &accRef, Right: &limit, Rule: &Commitment{"exact_int64", vo(a.stop.relation.term)}, Origins: []Origin{a.stop.origin, a.stop.accumulator, vo(a.stop.relation.term)}}
+	stopBranch := func() (*Node, error) {
+		left := accRef
+		comparison := &Node{Kind: "greater_than", Type: "boolean", Left: &left, Right: &limit, Rule: &Commitment{"exact_int64", vo(a.stop.relation.term)}, Origins: []Origin{a.stop.origin, a.stop.left.origin, vo(a.stop.relation.term)}}
+		if stopObservation != nil {
+			binder := Binder{ID: r.id("stopObservationResult"), Type: "int64", Origin: a.stop.left.origin}
+			left = Reference{ID: binder.ID, Type: "int64", Origin: a.stop.left.origin}
+			comparison.Left = &left
+			var e error
+			comparison, e = r.consumeResult(stopObservation, binder, comparison, a.stop.left.origin)
+			if e != nil {
+				return nil, e
+			}
+		}
 		branch := unit("branch", a.stop.origin)
 		branch.Test = comparison
 		branch.Then = traversalExit(tr.ID, a.stop.origin)
-		return branch
+		return branch, nil
 	}
 	if a.prefix {
 		s, createStore := r.create("sequence", d.origin)
 		s.Owner = root.ID
 		s.Lifetime = Commitment{"private_until_scope_returns", d.origin}
 		appendUpdated := r.update(s, accRef, d.origin)
+		if prefixObservation != nil {
+			binder := Binder{ID: r.id("prefixObservationResult"), Type: "int64", Origin: a.prefixObservation.origin}
+			observed := Reference{ID: binder.ID, Type: "int64", Origin: a.prefixObservation.origin}
+			appendUpdated = r.update(s, observed, a.prefixObservation.origin)
+			appendUpdated, err = r.consumeResult(prefixObservation, binder, appendUpdated, a.prefixObservation.origin)
+			if err != nil {
+				return err
+			}
+		}
 		step := unit("sequence", d.origin)
 		phase := r.defaultChoice("phase_order")
 		step.Rule = &phase
 		step.Items = []*Node{boundUpdate, appendUpdated}
 		if a.stop != nil {
-			step.Items = append(step.Items, stopBranch())
+			stop, e := stopBranch()
+			if e != nil {
+				return e
+			}
+			step.Items = append(step.Items, stop)
 		}
 		tr.Items = []*Node{step}
 		ret := &Node{Kind: "return_value", Type: "sequence<int64>", Source: &Reference{ID: s.ID, Type: s.Type, Origin: d.origin}, Rule: &Commitment{"copy_on_return", d.origin}, Origins: root.Origins}
@@ -566,13 +626,20 @@ func (r *resolver) resolveSequentialAccumulation(d *rawDocument) error {
 	} else {
 		tr.Items = []*Node{boundUpdate}
 		if a.stop != nil {
-			tr.Items = append(tr.Items, stopBranch())
+			stop, e := stopBranch()
+			if e != nil {
+				return e
+			}
+			tr.Items = append(tr.Items, stop)
 		}
 		returnKind := "return_integer"
 		if stateType == "pair<int64,int64>" {
 			returnKind = "return_pair"
 		}
 		ret := &Node{Kind: returnKind, Type: stateType, Source: &accRef, Origins: root.Origins}
+		if finalObservation != nil {
+			ret = finalObservation
+		}
 		root.Items = append(root.Items, tr, ret)
 	}
 	r.out.Body, err = r.bindSequences(r.sequenceBindings, root)
@@ -651,8 +718,26 @@ func (r *resolver) resolveScalarReturn(d *rawDocument) error {
 // concepts are ordinary instantiated definitions; result binding is the only
 // local naming.
 func (r *resolver) resolveScalarExpression(x *rawScalar, current *Reference) (*Node, error) {
+	return r.resolveScalarExpressionWithState(x, current, nil)
+}
+
+// resolveScalarExpressionWithState is the shared typed observation lowering.
+// State is supplied only by an accumulation boundary and remains structural.
+func (r *resolver) resolveScalarExpressionWithState(x *rawScalar, current, state *Reference) (*Node, error) {
 	if x == nil {
 		return nil, &Diagnostic{Category: "syntax", Message: "missing scalar expression", At: Origin{Kind: "source"}}
+	}
+	if x.state {
+		if state == nil {
+			return nil, &Diagnostic{Category: "scope", Message: "the accumulated value is only visible in an accumulation observation", At: x.origin}
+		}
+		ref := *state
+		ref.Origin = x.origin
+		kind := "return_integer"
+		if ref.Type == "pair<int64,int64>" {
+			kind = "return_pair"
+		}
+		return &Node{Kind: kind, Type: ref.Type, Source: &ref, Origins: []Origin{x.origin}}, nil
 	}
 	if x.ref != nil {
 		var ref Reference
@@ -679,11 +764,11 @@ func (r *resolver) resolveScalarExpression(x *rawScalar, current *Reference) (*N
 		return &Node{Kind: "integer_literal", Type: "int64", Integer: x.literal, Origins: []Origin{x.origin}}, nil
 	}
 	if x.pair {
-		first, err := r.resolveScalarExpression(x.left, current)
+		first, err := r.resolveScalarExpressionWithState(x.left, current, state)
 		if err != nil {
 			return nil, err
 		}
-		second, err := r.resolveScalarExpression(x.right, current)
+		second, err := r.resolveScalarExpressionWithState(x.right, current, state)
 		if err != nil {
 			return nil, err
 		}
@@ -693,7 +778,7 @@ func (r *resolver) resolveScalarExpression(x *rawScalar, current *Reference) (*N
 		return &Node{Kind: "construct_pair", Type: "pair<int64,int64>", ID: r.id("pair"), Items: []*Node{first, second}, Origins: []Origin{x.origin}}, nil
 	}
 	if x.project != "" {
-		operand, err := r.resolveScalarExpression(x.operand, current)
+		operand, err := r.resolveScalarExpressionWithState(x.operand, current, state)
 		if err != nil {
 			return nil, err
 		}
@@ -703,11 +788,11 @@ func (r *resolver) resolveScalarExpression(x *rawScalar, current *Reference) (*N
 		return &Node{Kind: x.project + "_component", Type: "int64", ID: r.id(x.project + "Component"), Items: []*Node{operand}, Origins: []Origin{x.origin}}, nil
 	}
 	if x.left != nil || x.right != nil {
-		left, err := r.resolveScalarExpression(x.left, current)
+		left, err := r.resolveScalarExpressionWithState(x.left, current, state)
 		if err != nil {
 			return nil, err
 		}
-		right, err := r.resolveScalarExpression(x.right, current)
+		right, err := r.resolveScalarExpressionWithState(x.right, current, state)
 		if err != nil {
 			return nil, err
 		}
@@ -721,7 +806,7 @@ func (r *resolver) resolveScalarExpression(x *rawScalar, current *Reference) (*N
 		if !ok || x.concept.term.Realization == nil {
 			return nil, &Diagnostic{Category: "type", Message: "scalar application requires an int64 to int64 concept", At: x.origin}
 		}
-		operand, err := r.resolveScalarExpression(x.operand, current)
+		operand, err := r.resolveScalarExpressionWithState(x.operand, current, state)
 		if err != nil {
 			return nil, err
 		}

@@ -797,7 +797,7 @@ func (e *evaluator) eval(n *Node, env *activation) (flow, error) {
 		}
 		at := len(store.values)
 		store.values = append(store.values, value.Value)
-		e.emit(n, id, TraceEvent{Kind: "insert", Source: store.id, SourceActivation: store.activation, Position: position(at), Value: intValue(value.Value)})
+		e.emit(n, id, TraceEvent{Kind: "insert", Source: store.id, SourceActivation: store.activation, Position: position(at), Value: intValue(value.Value), Left: &value})
 		return flow{}, nil
 	case "equality", "greater_than":
 		left, err := e.scalar(n.Left, env, n)

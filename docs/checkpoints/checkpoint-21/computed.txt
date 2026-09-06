@@ -1,0 +1,1 @@
+Accumulate the input values in encounter order, starting from the initial pair, using sum and count. Collect the doubled value of the first component of the accumulated value after each update into a fresh sequence.

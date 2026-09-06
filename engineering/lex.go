@@ -126,20 +126,22 @@ type rawDocument struct {
 // rawAccumulation is the single bounded sequential state-transition form.  Its
 // update is an ordinary binary integer concept; prefix only selects publication.
 type rawAccumulation struct {
-	source  rawRef
-	initial rawRef
-	update  termUse
-	stop    *rawAccumulationStop
-	prefix  bool
+	source            rawRef
+	initial           rawRef
+	update            termUse
+	stop              *rawAccumulationStop
+	prefix            bool
+	finalObservation  *rawScalar
+	prefixObservation *rawScalar
 }
 
 // rawAccumulationStop keeps the accumulator operand structural. It is never
 // rediscovered later from its source spelling.
 type rawAccumulationStop struct {
-	origin      Origin
-	accumulator Origin
-	relation    termUse
-	limit       rawRef
+	origin   Origin
+	left     *rawScalar
+	relation termUse
+	limit    rawRef
 }
 type rawChoice struct {
 	origin      Origin
@@ -465,28 +467,32 @@ func (p *parser) document() (*rawDocument, error) {
 		if p.matches("After") {
 			stopStart := p.pos
 			p.need("After each update, stop if")
-			accStart := p.pos
-			p.need("the accumulated value")
-			accOrigin := p.span(accStart)
-			accEnd := p.pos
-			// This clause introduces one private accumulator declaration. Any
-			// visible declaration with the same phrase makes the reference
-			// ambiguous instead of silently preferring private state.
-			if choices := p.scalarChoices(accStart); p.err == nil && len(choices) != 0 {
-				p.scalarReferenceError(accStart, choices)
-			}
-			p.pos = accEnd
+			left := p.accumulationObservation()
 			relation := p.term("integer_relation", true)
 			limit := p.scalarRef()
 			p.need(".")
 			if relation != nil {
-				d.accumulation.stop = &rawAccumulationStop{origin: p.span(stopStart), accumulator: accOrigin, relation: *relation, limit: limit}
+				d.accumulation.stop = &rawAccumulationStop{origin: p.span(stopStart), left: left, relation: *relation, limit: limit}
 			}
 		}
 		if p.eat("Return the final accumulated value") {
 			d.accumulation.prefix = false
 		} else if p.eat("Collect each updated accumulated value into a fresh sequence") {
 			d.accumulation.prefix = true
+		} else if p.eat("Return") {
+			if p.accumulationObservationStart() {
+				d.accumulation.finalObservation = p.accumulationObservation()
+			} else {
+				p.fail("syntax", "expected an accumulation result policy", p.tokens[p.pos].text, p.at())
+			}
+		} else if p.eat("Collect") {
+			d.accumulation.prefix = true
+			if p.accumulationObservationStart() {
+				d.accumulation.prefixObservation = p.accumulationObservation()
+			} else {
+				p.fail("syntax", "expected an accumulation observation", p.tokens[p.pos].text, p.at())
+			}
+			p.need("after each update into a fresh sequence")
 		} else {
 			p.fail("syntax", "expected an accumulation result policy", p.tokens[p.pos].text, p.at())
 		}

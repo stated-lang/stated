@@ -6,6 +6,7 @@ package engineering
 type rawScalar struct {
 	origin  Origin
 	ref     *rawRef
+	state   bool
 	literal *int64
 	concept *termUse
 	operand *rawScalar
@@ -57,36 +58,73 @@ func accumulationUpdateParticipants(t Term) (map[string]string, string, bool) {
 }
 
 func (p *parser) scalarExpression(current bool) *rawScalar {
+	return p.scalarExpressionInScope(current, false)
+}
+
+// accumulationObservation reuses the bounded scalar grammar with one extra
+// structural declaration: the private state of the enclosing accumulation.
+func (p *parser) accumulationObservation() *rawScalar {
+	return p.scalarExpressionInScope(false, true)
+}
+
+func (p *parser) accumulationObservationStart() bool {
+	if p.matches("the") || p.matches("one") || len(p.scalarChoices(p.pos)) != 0 {
+		return true
+	}
+	start := p.pos
+	defer func() { p.pos = start }()
+	for _, term := range p.v.Terms {
+		if _, ok := unaryIntegerParticipant(term); !ok {
+			continue
+		}
+		for _, form := range term.Forms {
+			p.pos = start
+			if p.eat(form) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (p *parser) scalarExpressionInScope(current, accumulated bool) *rawScalar {
 	start := p.pos
 	if p.eat("the pair consisting of") {
-		first := p.scalarExpression(current)
+		first := p.scalarExpressionInScope(current, accumulated)
 		p.need("and")
-		second := p.scalarExpression(current)
+		second := p.scalarExpressionInScope(current, accumulated)
 		return &rawScalar{origin: p.span(start), left: first, right: second, pair: true}
 	}
 	if p.eat("the first component of") {
-		return &rawScalar{origin: p.span(start), operand: p.scalarExpression(current), project: "first"}
+		return &rawScalar{origin: p.span(start), operand: p.scalarExpressionInScope(current, accumulated), project: "first"}
 	}
 	if p.eat("the second component of") {
-		return &rawScalar{origin: p.span(start), operand: p.scalarExpression(current), project: "second"}
+		return &rawScalar{origin: p.span(start), operand: p.scalarExpressionInScope(current, accumulated), project: "second"}
 	}
 	if p.eat("one") {
 		one := int64(1)
 		return &rawScalar{origin: p.span(start), literal: &one}
 	}
 	if p.eat("the sum of") {
-		left := p.scalarExpression(current)
+		left := p.scalarExpressionInScope(current, accumulated)
 		p.need("and")
-		right := p.scalarExpression(current)
+		right := p.scalarExpressionInScope(current, accumulated)
 		p.need("using checked addition")
 		return &rawScalar{origin: p.span(start), left: left, right: right}
 	}
 	type choice struct {
 		ref     *rawRef
 		concept *termUse
+		state   bool
 		end     int
 	}
 	var choices []choice
+	if accumulated {
+		p.pos = start
+		if p.eat("the accumulated value") {
+			choices = append(choices, choice{state: true, end: p.pos})
+		}
+	}
 	if current {
 		p.pos = start
 		if p.eat("that value") {
@@ -116,10 +154,13 @@ func (p *parser) scalarExpression(current bool) *rawScalar {
 	}
 	c := choices[0]
 	p.pos = c.end
+	if c.state {
+		return &rawScalar{origin: p.span(start), state: true}
+	}
 	if c.ref != nil {
 		return &rawScalar{origin: p.span(start), ref: c.ref}
 	}
-	return &rawScalar{origin: p.span(start), concept: c.concept, operand: p.scalarExpression(current)}
+	return &rawScalar{origin: p.span(start), concept: c.concept, operand: p.scalarExpressionInScope(current, accumulated)}
 }
 
 // Integer expressions are admitted only in retention/inclusion comparison

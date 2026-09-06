@@ -266,23 +266,41 @@ func TestCheckpoint20ProjectionCompositionAndIdentity(t *testing.T) {
 func TestCheckpoint20BudgetPreflightAndRuntimePairValidation(t *testing.T) {
 	d := compile20(t, sumCount20, nil)
 	full := run20(t, d, []int64{1, 2}, Pair{})
-	firstAddStep := uint64(0)
+	firstAddStep, secondAddStep := uint64(0), uint64(0)
 	for _, e := range full.Trace {
 		if e.Kind == "checked_addition" {
-			firstAddStep = e.Step
-			break
+			if firstAddStep == 0 {
+				firstAddStep = e.Step
+			} else {
+				secondAddStep = e.Step
+				break
+			}
 		}
 	}
-	for _, budget := range []uint64{firstAddStep - 2, firstAddStep} {
-		x, err := Execute(d, inputs20([]int64{1, 2}, Pair{}), ExecutionOptions{StepBudget: budget, Trace: true})
+	for _, tc := range []struct {
+		name          string
+		budget        uint64
+		completedAdds int
+	}{
+		{"first component", firstAddStep - 1, 0},
+		{"second component", secondAddStep - 1, 1},
+	} {
+		x, err := Execute(d, inputs20([]int64{1, 2}, Pair{}), ExecutionOptions{StepBudget: tc.budget, Trace: true})
 		var diag *Diagnostic
 		if !errors.As(err, &diag) || diag.Category != "execution_budget" || x.Pair != nil {
 			t.Fatalf("budget = %v/%#v", err, x.Pair)
 		}
+		adds := 0
 		for _, e := range x.Trace {
+			if e.Kind == "checked_addition" {
+				adds++
+			}
 			if e.Kind == "accumulator_replace" || e.Kind == "pair_construct" || e.Kind == "visit" && e.Position != nil && *e.Position > 0 {
 				t.Fatalf("budget leaked work: %#v", e)
 			}
+		}
+		if adds != tc.completedAdds {
+			t.Fatalf("%s interruption completed additions = %d", tc.name, adds)
 		}
 	}
 	if clean := run20(t, d, []int64{1}, Pair{}); *clean.Pair != (Pair{1, 1}) {

@@ -6,8 +6,8 @@ This index separates current entry points, historical checkpoint records, and de
 
 - [README](../README.md) — project overview, commands, and public entry points.
 - [Checkpoint 1 language specification](checkpoints/checkpoint-1/SPEC.md) — grammar and behavior of the original expression language.
-- [Latest checkpoint](checkpoints/checkpoint-14/CHECKPOINT-14.md) — conditional choice between complete computations.
-- [Latest execution evidence](checkpoints/checkpoint-14/EXECUTION.md) — checkpoint 14 runtime and verification coverage.
+- [Latest checkpoint](checkpoints/checkpoint-21/CHECKPOINT-21.md) — scalar observations of accumulated state.
+- [Latest execution evidence](checkpoints/checkpoint-21/EXECUTION.md) — checkpoint 21 runtime and verification coverage.
 
 ## Checkpoint history
 
@@ -28,6 +28,13 @@ This index separates current entry points, historical checkpoint records, and de
 | 12 | [Checkpoint 12](checkpoints/checkpoint-12/CHECKPOINT-12.md) | [Execution](checkpoints/checkpoint-12/EXECUTION.md) |
 | 13 | [Checkpoint 13](checkpoints/checkpoint-13/CHECKPOINT-13.md) | [Execution](checkpoints/checkpoint-13/EXECUTION.md) |
 | 14 | [Checkpoint 14](checkpoints/checkpoint-14/CHECKPOINT-14.md) | [Execution](checkpoints/checkpoint-14/EXECUTION.md) |
+| 15 | [Checkpoint 15](checkpoints/checkpoint-15/CHECKPOINT-15.md) | [Execution](checkpoints/checkpoint-15/EXECUTION.md) |
+| 16 | [Checkpoint 16](checkpoints/checkpoint-16/CHECKPOINT-16.md) | [Execution](checkpoints/checkpoint-16/EXECUTION.md) |
+| 17 | [Checkpoint 17](checkpoints/checkpoint-17/CHECKPOINT-17.md) | [Execution](checkpoints/checkpoint-17/EXECUTION.md) |
+| 18 | [Checkpoint 18](checkpoints/checkpoint-18/CHECKPOINT-18.md) | [Execution](checkpoints/checkpoint-18/EXECUTION.md) |
+| 19 | [Checkpoint 19](checkpoints/checkpoint-19/CHECKPOINT-19.md) | [Execution](checkpoints/checkpoint-19/EXECUTION.md) |
+| 20 | [Checkpoint 20](checkpoints/checkpoint-20/CHECKPOINT-20.md) | [Execution](checkpoints/checkpoint-20/EXECUTION.md) |
+| 21 | [Checkpoint 21](checkpoints/checkpoint-21/CHECKPOINT-21.md) | [Execution](checkpoints/checkpoint-21/EXECUTION.md) |
 
 ## Proposals and reviews
 
