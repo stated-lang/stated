@@ -157,6 +157,36 @@ func TestCheckpoint24FailurePlacementOperandOrderAndIndependentUses(t *testing.T
 	if !reflect.DeepEqual(definitions, []string{"integer-double", "advancing-transition", "advancing-transition", "integer-double", "advancing-transition"}) {
 		t.Fatalf("left/right/transition order = %v", definitions)
 	}
+	type completedProducer struct {
+		definition string
+		binding    TraceEvent
+	}
+	var completed []completedProducer
+	comparisons := 0
+	for i, event := range ordered.Trace {
+		if event.Kind == "definition_return" && (event.Definition == "integer-double" || event.Definition == "advancing-transition") {
+			if i+1 >= len(ordered.Trace) || ordered.Trace[i+1].Kind != "result_bind" || ordered.Trace[i+1].Value == nil || event.Value == nil || *ordered.Trace[i+1].Value != *event.Value {
+				t.Fatalf("producer did not complete and bind before its consumer: %#v", ordered.Trace[i:])
+			}
+			completed = append(completed, completedProducer{event.Definition, ordered.Trace[i+1]})
+		}
+		if event.Kind != "greater_than" {
+			continue
+		}
+		comparisons++
+		if len(completed) < 2 {
+			t.Fatalf("comparison preceded its producers: %#v", event)
+		}
+		left, right := completed[len(completed)-2], completed[len(completed)-1]
+		if left.definition != "integer-double" || right.definition != "advancing-transition" || event.Left == nil || event.Right == nil || event.Left.Source != left.binding.Source || event.Left.SourceActivation != left.binding.SourceActivation || event.Left.Value != *left.binding.Value || event.Right.Source != right.binding.Source || event.Right.SourceActivation != right.binding.SourceActivation || event.Right.Value != *right.binding.Value {
+			t.Fatalf("comparison operands lost returned identities/activations: %#v after %#v/%#v", event, left, right)
+		}
+	}
+	// The second comparison is terminal, proving that both producers execute,
+	// complete, and bind independently even when the guard will exit.
+	if comparisons != 2 {
+		t.Fatalf("guard comparisons = %d", comparisons)
+	}
 
 	independent := "Iterate from the initial value using advancing. Before each update, continue only when the limit is greater than the doubled value of the accumulated value. Collect the doubled value of the accumulated value after each update into a fresh sequence."
 	ind := execute24(t, compile24(t, independent, nil), nil, 0, 3)

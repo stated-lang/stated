@@ -124,12 +124,14 @@ type rawDocument struct {
 	activities   []*rawActivity
 }
 
-// rawRepetition is the source form for a state-driven unary transition. Unlike
+// rawRepetition is the source form for a state-driven transition. Unlike
 // accumulation it has no occurrence source: the returned state supplies the
-// next transition input.
+// next transition input. The optional explicit source is a fixed read-only
+// participant of the bounded sequence transition frame.
 type rawRepetition struct {
 	initial           rawRef
 	transition        termUse
+	sequence          *rawRef
 	stop              *rawAccumulationStop
 	guard             *rawRepetitionGuard
 	prefix            bool
@@ -354,7 +356,9 @@ func (p *parser) stateTransitionTerm(required bool) *termUse {
 	}
 	var matches []match
 	for _, t := range p.v.Terms {
-		if _, _, ok := stateTransitionParticipant(t); !ok {
+		_, _, unary := stateTransitionParticipant(t)
+		_, _, withSequence := sequenceStateTransitionParticipants(t)
+		if !unary && !withSequence {
 			continue
 		}
 		for _, f := range t.Forms {
@@ -367,7 +371,7 @@ func (p *parser) stateTransitionTerm(required bool) *termUse {
 	p.pos = start
 	if len(matches) != 1 {
 		if required && p.err == nil {
-			d := &Diagnostic{Category: "reference", Message: "iteration transition needs exactly one declared unary state concept", Reference: p.tokens[start].text, At: p.at()}
+			d := &Diagnostic{Category: "reference", Message: "iteration transition needs exactly one declared state concept", Reference: p.tokens[start].text, At: p.at()}
 			for _, m := range matches {
 				d.Candidates = append(d.Candidates, Candidate{ID: m.term.ID, Declaration: vo(m.term)})
 			}
@@ -516,6 +520,14 @@ func (p *parser) document() (*rawDocument, error) {
 		p.need("using")
 		if u := p.stateTransitionTerm(true); u != nil {
 			d.repetition.transition = *u
+			if _, _, takesSequence := sequenceStateTransitionParticipants(u.term); takesSequence {
+				p.need("in")
+				source := p.sequenceRef(false)
+				d.repetition.sequence = &source
+			} else if p.eat("in") {
+				source := p.sequenceRef(false)
+				d.repetition.sequence = &source
+			}
 		}
 		p.need(".")
 		controlStart := p.pos
@@ -562,6 +574,9 @@ func (p *parser) document() (*rawDocument, error) {
 		p.need(".")
 		d.origin = p.span(start)
 		d.inputs = []rawRef{d.repetition.initial}
+		if d.repetition.sequence != nil {
+			d.inputs = append(d.inputs, *d.repetition.sequence)
+		}
 		if d.repetition.stop != nil {
 			d.inputs = append(d.inputs, historicalLimit)
 		}

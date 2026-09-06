@@ -1,0 +1,1 @@
+Iterate from the initial value using advancing. Before each update, continue only when the value at position the accumulated value in the reference sequence is greater than the doubled value of the limit. Return the final accumulated value.

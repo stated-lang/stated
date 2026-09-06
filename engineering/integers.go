@@ -36,7 +36,8 @@ func unaryIntegerParticipant(t Term) (string, bool) {
 	return input, input != ""
 }
 
-// stateTransitionParticipant recognizes the two bounded state -> state frames.
+// stateTransitionParticipant recognizes the two bounded unary state -> state
+// frames.
 // The role name is metadata, not vocabulary spelling or an assumed formal ID.
 func stateTransitionParticipant(t Term) (string, string, bool) {
 	if t.Category != "integer_concept" || t.Operation != "produce" || len(t.Participants) != 2 {
@@ -61,6 +62,27 @@ func stateTransitionParticipant(t Term) (string, string, bool) {
 		}
 	}
 	return "", "", false
+}
+
+// sequenceStateTransitionParticipants recognizes the one bounded explicit-data
+// repetition frame: int64 state plus a read-only sequence<int64> produces the
+// next int64 state. Role names and participant order come entirely from
+// metadata; callers bind the returned roles rather than guessing by spelling.
+func sequenceStateTransitionParticipants(t Term) (string, string, bool) {
+	if t.Category != "integer_concept" || t.Operation != "produce" || len(t.Participants) != 3 {
+		return "", "", false
+	}
+	roles := map[string]string{}
+	for _, p := range t.Participants {
+		if _, duplicate := roles[p.Name]; duplicate {
+			return "", "", false
+		}
+		roles[p.Name] = p.Type
+	}
+	if roles["state"] != "int64" || roles["source"] != "sequence<int64>" || roles["result"] != "int64" {
+		return "", "", false
+	}
+	return "state", "source", true
 }
 
 // binaryIntegerParticipants recognizes exactly the bounded accumulation frame.

@@ -1,0 +1,1 @@
+Iterate from the initial value using indexed advancement in the reference sequence. After each update, stop if the accumulated value is greater than the limit. Return the final accumulated value.

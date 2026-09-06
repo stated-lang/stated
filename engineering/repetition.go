@@ -9,9 +9,29 @@ func (r *resolver) resolveRepetition(d *rawDocument) error {
 	if err != nil {
 		return err
 	}
-	role, stateType, ok := stateTransitionParticipant(a.transition.term)
-	if !ok || a.transition.term.Realization == nil || initial.Type != stateType {
+	role, stateType, unary := stateTransitionParticipant(a.transition.term)
+	sequenceRole := ""
+	if state, source, ok := sequenceStateTransitionParticipants(a.transition.term); ok {
+		role, stateType, sequenceRole = state, "int64", source
+	}
+	if (!unary && sequenceRole == "") || a.transition.term.Realization == nil || initial.Type != stateType {
 		return &Diagnostic{Category: "type", Message: "iteration transition must consume and return the initial state type", At: a.transition.origin}
+	}
+	if sequenceRole == "" && a.sequence != nil {
+		return &Diagnostic{Category: "type", Message: "state-only iteration transition does not accept a sequence argument", At: a.sequence.origin}
+	}
+	var transitionSource Reference
+	if sequenceRole != "" {
+		if a.sequence == nil {
+			return &Diagnostic{Category: "participant", Message: "iteration transition requires an explicit sequence operand", At: a.transition.origin}
+		}
+		if a.sequence.expr != nil && a.sequence.expr.concept != nil {
+			return &Diagnostic{Category: "type", Message: "iteration transition sequence must be an existing sequence reference; prepare computed sequence expressions first", At: a.sequence.origin}
+		}
+		transitionSource, err = r.participant(*a.sequence, "sequence<int64>")
+		if err != nil {
+			return err
+		}
 	}
 	if (a.stop == nil) == (a.guard == nil) {
 		return &Diagnostic{Category: "syntax", Message: "iteration requires exactly one control policy", At: d.origin}
@@ -43,6 +63,9 @@ func (r *resolver) resolveRepetition(d *rawDocument) error {
 		root.Rule = &Commitment{"copy_value", d.origin}
 	}
 	participants := []Reference{initial}
+	if sequenceRole != "" {
+		participants = append(participants, transitionSource)
+	}
 	if a.stop != nil {
 		participants = append(participants, limit)
 	}
@@ -87,7 +110,11 @@ func (r *resolver) resolveRepetition(d *rawDocument) error {
 	} else {
 		repeat.Rule = &Commitment{"pre_update_targeted_exit", a.guard.origin}
 	}
-	transition, err := r.instantiate(*a.transition.term.Realization, map[string]Reference{role: accRef}, a.transition.origin)
+	transitionActuals := map[string]Reference{role: accRef}
+	if sequenceRole != "" {
+		transitionActuals[sequenceRole] = transitionSource
+	}
+	transition, err := r.instantiate(*a.transition.term.Realization, transitionActuals, a.transition.origin)
 	if err != nil {
 		return err
 	}

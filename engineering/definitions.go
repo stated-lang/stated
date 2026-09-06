@@ -138,6 +138,11 @@ func newDefinitionLibrary(v Vocabulary, p Profile) (*definitionLibrary, error) {
 				if _, state, transition := stateTransitionParticipant(term); transition && state == "pair<int64,int64>" && (len(d.Participants) != 1 || d.Participants[0].Type != state || d.Participants[0].Access != "read_only") {
 					return nil, definitionError("definition_type", d.ID, "unary pair transition requires one read-only pair formal and a pair result")
 				}
+				if _, _, transition := sequenceStateTransitionParticipants(term); transition {
+					if len(d.Participants) != 2 || d.Participants[0].Access != "read_only" || d.Participants[1].Access != "read_only" {
+						return nil, definitionError("definition_type", d.ID, "sequence transition requires two read-only formals and an int64 result")
+					}
+				}
 				if _, binary := binaryIntegerParticipants(term); binary {
 					if len(d.Participants) != 2 || d.Participants[0].Type != "int64" || d.Participants[1].Type != "int64" || d.Participants[0].Access != "read_only" || d.Participants[1].Access != "read_only" {
 						return nil, definitionError("definition_type", d.ID, "binary integer concept requires two read-only int64 formals and an int64 result")
