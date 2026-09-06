@@ -110,20 +110,23 @@ func newDefinitionLibrary(v Vocabulary, p Profile) (*definitionLibrary, error) {
 	}
 	for _, term := range v.Terms {
 		if term.Realization != nil {
-			if term.Category == "sequence_concept" {
+			if term.Category == "sequence_concept" || term.Category == "integer_concept" {
 				x := *term.Realization
 				d, ok := l.definitions[x.Definition]
 				if !ok {
 					return nil, definitionError("definition", x.Definition, "missing referenced definition")
 				}
 				actuals := map[string]Reference{}
+				resultType := ""
 				for _, participant := range term.Participants {
 					if participant.Name != "result" {
 						actuals[participant.Name] = Reference{ID: "frame:" + participant.Name, Type: participant.Type}
+					} else {
+						resultType = participant.Type
 					}
 				}
-				if d.Result != "sequence<int64>" || len(d.Participants) != len(actuals) {
-					return nil, definitionError("definition_type", d.ID, "sequence concept signature must match its input frame and sequence result")
+				if d.Result != resultType || len(d.Participants) != len(actuals) {
+					return nil, definitionError("definition_type", d.ID, "concept signature must match its input frame and declared result")
 				}
 				if _, err := l.bind(x, actuals); err != nil {
 					return nil, err

@@ -71,6 +71,7 @@ type Profile struct {
 // Frames seal the semantic operations and categories, not technical spellings.
 // The manifest supplies all admitted spellings; no executable callbacks exist.
 var frames = map[string]map[string][]Participant{
+	"integer_concept":     {"produce": {{"source", "sequence<int64>"}, {"result", "int64"}}},
 	"aggregation":         {"accumulate_scalar": {{"source", "sequence<int64>"}, {"result", "int64"}}},
 	"inclusion":           {"include": {{"value", "int64"}}},
 	"sequence_concept":    {"produce": {{"source", "sequence<int64>"}, {"result", "sequence<int64>"}}, "parameterized_produce": {{"parameter", "int64"}, {"source", "sequence<int64>"}, {"result", "sequence<int64>"}}},
@@ -193,8 +194,11 @@ func validate(v Vocabulary, p Profile, c Context) error {
 		} else if t.Accumulation != nil {
 			return metadataError(path, "accumulation only belongs to aggregation terms")
 		}
-		if t.Realization != nil && t.Category != "lookup" && t.Category != "sequence_concept" {
-			return metadataError(path, "only lookup and sequence concept terms select realizations")
+		if t.Realization != nil && t.Category != "lookup" && t.Category != "sequence_concept" && t.Category != "integer_concept" {
+			return metadataError(path, "only lookup and sequence/integer concept terms select realizations")
+		}
+		if t.Category == "integer_concept" && (t.Realization == nil || t.Realization.Kind != "composed") {
+			return metadataError(path, "integer concept needs a source realization")
 		}
 		if t.Category == "sequence_concept" {
 			if t.Realization == nil || t.Realization.Kind != "composed" || len(t.ResultForms) == 0 {
@@ -214,7 +218,7 @@ func validate(v Vocabulary, p Profile, c Context) error {
 		operations[t.Category+"/"+t.Operation] = true
 		f, ok := frames[t.Category][t.Operation]
 		matchesFrame := reflect.DeepEqual(f, t.Participants)
-		if t.Category == "sequence_concept" {
+		if t.Category == "sequence_concept" || t.Category == "integer_concept" {
 			matchesFrame = sameFrame(f, t.Participants)
 		}
 		if !ok || !matchesFrame {
@@ -247,7 +251,7 @@ func validate(v Vocabulary, p Profile, c Context) error {
 	required := []string{}
 	for category, ops := range frames {
 		// Collection vocabulary is opt-in; historical manifests remain valid.
-		if category == "aggregation" || category == "inclusion" || category == "integer_relation" || category == "sequence_concept" || category == "production" || category == "retention" || category == "absence" || category == "retention_reference" {
+		if category == "integer_concept" || category == "aggregation" || category == "inclusion" || category == "integer_relation" || category == "sequence_concept" || category == "production" || category == "retention" || category == "absence" || category == "retention_reference" {
 			continue
 		}
 		for op := range ops {

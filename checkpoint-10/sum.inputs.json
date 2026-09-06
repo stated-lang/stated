@@ -1,0 +1,12 @@
+{
+  "input": [
+    1,
+    4,
+    7
+  ],
+  "reference": [
+    2,
+    3
+  ],
+  "threshold": 4
+}

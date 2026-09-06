@@ -456,12 +456,11 @@ func (r *resolver) retentionCondition(c *rawCondition, value Reference, store *S
 	for _, atom := range c.atoms {
 		var test *Node
 		if atom.kind == "integer_comparison" {
-			right, err := r.input(atom.ref, "int64")
+			var err error
+			test, err = r.conditionComparison(atom, value)
 			if err != nil {
 				return nil, err
 			}
-			test = &Node{Kind: atom.term.Operation, Type: "boolean", Left: &value, Right: &right,
-				Rule: &Commitment{"exact_int64", vo(atom.term)}, Origins: []Origin{atom.origin, vo(atom.term)}}
 		} else {
 			if store == nil {
 				return nil, &Diagnostic{Category: "scope", Message: "absence requires a collected destination; scalar accumulation has none", Reference: atom.ref.text, At: atom.ref.origin}

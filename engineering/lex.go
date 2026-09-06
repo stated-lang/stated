@@ -46,6 +46,7 @@ type termUse struct {
 	origin Origin
 }
 type rawRef struct {
+	integer   *rawInteger
 	expr      *rawSequence
 	text      string
 	origin    Origin
@@ -437,7 +438,7 @@ func (p *parser) production(u *termUse, start int) (*rawDocument, error) {
 // relationship consumes conjunction separators, independent of atom kind.
 func (p *parser) retentionAtom() *rawTest {
 	if relation := p.term("integer_relation", false); relation != nil {
-		return &rawTest{kind: "integer_comparison", term: relation.term, origin: relation.origin, ref: p.ref(false)}
+		return &rawTest{kind: "integer_comparison", term: relation.term, origin: relation.origin, ref: p.integerRef()}
 	}
 	absent := p.term("absence", true)
 	p.need("from")
