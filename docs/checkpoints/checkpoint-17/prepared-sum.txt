@@ -1,0 +1,1 @@
+First compute the doubled values of the input sequence. Then sum those values in encounter order. Include every occurrence.

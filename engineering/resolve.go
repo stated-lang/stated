@@ -42,8 +42,8 @@ func compileSource(source string, context Context, vocabulary Vocabulary, profil
 	if e != nil {
 		return nil, e
 	}
-	if raw.scalarReturn != nil && !definitionBody {
-		return nil, &Diagnostic{Category: "syntax", Message: "scalar return is admitted only in an ordinary definition body", At: raw.origin}
+	if origin, found := raw.scalarReturnOrigin(); found && !definitionBody {
+		return nil, &Diagnostic{Category: "syntax", Message: "scalar return is admitted only in an ordinary definition body", At: origin}
 	}
 	r := &resolver{library: library, v: vocabulary, profile: profile, context: context, out: &Composition{Version: "engineering-composition-v1", Vocabulary: vocabulary.ID, Profile: profile.ID, Inputs: context.Inputs, Commitments: map[string]Commitment{}, Policies: []SelectedPolicy{}}}
 	for _, key := range []string{"input_preservation", "resources"} {
@@ -525,7 +525,7 @@ func (r *resolver) resolveScalarExpression(x *rawScalar, current *Reference) (*N
 	if x.ref != nil {
 		var ref Reference
 		var err error
-		if x.ref.text == "that value" {
+		if x.ref.occurrence {
 			if current == nil {
 				return nil, &Diagnostic{Category: "scope", Message: "that value is only visible in a collection transformation", At: x.origin}
 			}

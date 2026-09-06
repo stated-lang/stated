@@ -226,7 +226,7 @@ func TestCheckpoint15ConditionalMetadataIncludesBothAlternatives(t *testing.T) {
 
 func TestCheckpoint15OrdinaryDefinitionInstancesRemainDisjoint(t *testing.T) {
 	c, v, p := conditionalConfig(t)
-	const body = "First compute the number of values in the input. Then if that number is greater than the threshold, count the input values in encounter order. Include every occurrence. Otherwise, sum the input values in encounter order. Include every occurrence."
+	const body = "First compute the number of values in the input. Then if that number is greater than the threshold, first compute the distinct values of the input. Then count those values in encounter order. Include every occurrence. Otherwise, first compute a copy of the input. Then sum that copy in encounter order. Include every occurrence."
 	for i := range v.Definitions {
 		if v.Definitions[i].ID == "integer-conditional-count" {
 			v.Sources[v.Definitions[i].BodyFile] = body
@@ -284,8 +284,8 @@ func TestCheckpoint15OrdinaryDefinitionInstancesRemainDisjoint(t *testing.T) {
 			}
 			boundUses++
 		})
-		if boundUses != 1 {
-			t.Fatalf("missing or duplicated outer result binding: %d", boundUses)
+		if boundUses != 3 {
+			t.Fatalf("missing outer/branch-local result bindings: %d", boundUses)
 		}
 	}
 	ids := func(root *Node) map[string]bool {
@@ -313,13 +313,14 @@ func TestCheckpoint15OrdinaryDefinitionInstancesRemainDisjoint(t *testing.T) {
 	for _, tc := range []struct {
 		root          *Node
 		want          int64
+		producers     []string
 		contributions []int64
-	}{{first, 2, []int64{1, 1}}, {second, 1, []int64{-5, 2, 4}}} {
+	}{{first, 2, []string{"integer-count", "stable-integer-collection"}, []int64{1, 1}}, {second, 1, []string{"integer-count", "integer-sequence-copy"}, []int64{-5, 2, 4}}} {
 		x, err := Execute(&Composition{Body: tc.root, Inputs: c.Inputs}, actuals, ExecutionOptions{StepBudget: DefaultStepBudget, Trace: true})
 		if err != nil || x.Integer == nil || *x.Integer != tc.want {
 			t.Fatalf("instance result: %v %#v", err, x.Integer)
 		}
-		if got := selectedDefinitionOrder(x, "integer-count", "integer-sum"); !reflect.DeepEqual(got, []string{"integer-count"}) {
+		if got := selectedDefinitionOrder(x, "integer-count", "stable-integer-collection", "integer-sequence-copy"); !reflect.DeepEqual(got, tc.producers) {
 			t.Fatalf("instance producers %v", got)
 		}
 		var contributions []int64
@@ -332,6 +333,10 @@ func TestCheckpoint15OrdinaryDefinitionInstancesRemainDisjoint(t *testing.T) {
 		// that opposite resolved branches execute count versus sum semantics.
 		if !reflect.DeepEqual(contributions[len(contributions)-len(tc.contributions):], tc.contributions) {
 			t.Fatalf("instance branch contributions %v", contributions)
+		}
+		repeated, err := Execute(&Composition{Body: tc.root, Inputs: c.Inputs}, actuals, ExecutionOptions{StepBudget: DefaultStepBudget, Trace: true})
+		if err != nil || repeated.Integer == nil || *repeated.Integer != tc.want || !reflect.DeepEqual(selectedDefinitionOrder(repeated, "integer-count", "stable-integer-collection", "integer-sequence-copy"), tc.producers) {
+			t.Fatalf("repeated branch execution: %v %#v", err, repeated.Integer)
 		}
 	}
 

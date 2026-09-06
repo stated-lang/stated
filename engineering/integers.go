@@ -48,7 +48,7 @@ func (p *parser) scalarExpression(current bool) *rawScalar {
 	if current {
 		p.pos = start
 		if p.eat("that value") {
-			r := rawRef{text: "that value", origin: p.span(start)}
+			r := rawRef{text: "that value", origin: p.span(start), occurrence: true}
 			choices = append(choices, choice{ref: &r, end: p.pos})
 		}
 	}

@@ -1,0 +1,1 @@
+Return the doubled value of the doubled value of the input value.

@@ -49,15 +49,33 @@ type termUse struct {
 	origin Origin
 }
 type rawRef struct {
-	integer   *rawInteger
-	prepared  int
-	expr      *rawSequence
-	text      string
-	origin    Origin
-	ids       []string
-	storeKind string
-	scope     string
+	integer    *rawInteger
+	prepared   int
+	expr       *rawSequence
+	occurrence bool
+	text       string
+	origin     Origin
+	ids        []string
+	storeKind  string
+	scope      string
 }
+
+func (d *rawDocument) scalarReturnOrigin() (Origin, bool) {
+	if d == nil {
+		return Origin{}, false
+	}
+	if d.scalarReturn != nil {
+		return d.origin, true
+	}
+	if d.conditional != nil {
+		if origin, ok := d.conditional.thenDoc.scalarReturnOrigin(); ok {
+			return origin, true
+		}
+		return d.conditional.elseDoc.scalarReturnOrigin()
+	}
+	return Origin{}, false
+}
+
 type rawTest struct {
 	kind   string
 	origin Origin

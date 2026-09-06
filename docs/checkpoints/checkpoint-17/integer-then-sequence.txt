@@ -1,0 +1,1 @@
+First compute the number of values in the reference sequence. Then compute the values above that number in the input sequence. Then sum those values in encounter order. Include every occurrence.

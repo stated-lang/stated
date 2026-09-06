@@ -1,0 +1,1 @@
+Collect the source values in encounter order into a fresh sequence. Retain every occurrence. Replace each retained value with the doubled value of that value before appending it.
