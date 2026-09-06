@@ -1,0 +1,1 @@
+Iterate from the initial value using doubling. Before each update, continue only when the limit is greater than the accumulated value. Return the final accumulated value.

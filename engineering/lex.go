@@ -131,9 +131,18 @@ type rawRepetition struct {
 	initial           rawRef
 	transition        termUse
 	stop              *rawAccumulationStop
+	guard             *rawRepetitionGuard
 	prefix            bool
 	finalObservation  *rawScalar
 	prefixObservation *rawScalar
+}
+
+// rawRepetitionGuard is the pre-update control policy. Unlike the historical
+// post-update stop, both sides admit the existing bounded scalar grammar.
+type rawRepetitionGuard struct {
+	origin      Origin
+	left, right *rawScalar
+	relation    termUse
 }
 
 // rawAccumulation is the data-driven sequential state-transition form. Its
@@ -509,14 +518,26 @@ func (p *parser) document() (*rawDocument, error) {
 			d.repetition.transition = *u
 		}
 		p.need(".")
-		stopStart := p.pos
-		p.need("After each update, stop if")
-		left := p.accumulationObservation()
-		relation := p.term("integer_relation", true)
-		limit := p.scalarRef()
-		p.need(".")
-		if relation != nil {
-			d.repetition.stop = &rawAccumulationStop{origin: p.span(stopStart), left: left, relation: *relation, limit: limit}
+		controlStart := p.pos
+		var historicalLimit rawRef
+		if p.eat("After each update, stop if") {
+			left := p.accumulationObservation()
+			relation := p.term("integer_relation", true)
+			historicalLimit = p.scalarRef()
+			p.need(".")
+			if relation != nil {
+				d.repetition.stop = &rawAccumulationStop{origin: p.span(controlStart), left: left, relation: *relation, limit: historicalLimit}
+			}
+		} else if p.eat("Before each update, continue only when") {
+			left := p.accumulationObservation()
+			relation := p.term("integer_relation", true)
+			right := p.accumulationObservation()
+			p.need(".")
+			if relation != nil {
+				d.repetition.guard = &rawRepetitionGuard{origin: p.span(controlStart), left: left, relation: *relation, right: right}
+			}
+		} else {
+			p.fail("syntax", "iteration requires exactly one control policy", p.tokens[p.pos].text, p.at())
 		}
 		if p.eat("Return the final accumulated value") {
 		} else if p.eat("Collect each updated accumulated value into a fresh sequence") {
@@ -540,7 +561,10 @@ func (p *parser) document() (*rawDocument, error) {
 		}
 		p.need(".")
 		d.origin = p.span(start)
-		d.inputs = []rawRef{d.repetition.initial, limit}
+		d.inputs = []rawRef{d.repetition.initial}
+		if d.repetition.stop != nil {
+			d.inputs = append(d.inputs, historicalLimit)
+		}
 		if p.err == nil && p.tokens[p.pos].text != "<eof>" && !(p.boundary == "otherwise" && p.matches("Otherwise")) {
 			p.fail("syntax", "unrecognized trailing material", p.tokens[p.pos].text, p.at())
 		}

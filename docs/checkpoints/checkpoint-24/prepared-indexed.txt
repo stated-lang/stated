@@ -1,0 +1,1 @@
+First compute the number of values in the reference sequence. Then iterate from the initial value using advancing. Before each update, continue only when that number is greater than the sum of the accumulated value and one using checked addition. Collect the value at position the accumulated value in the reference sequence after each update into a fresh sequence.

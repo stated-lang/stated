@@ -13,15 +13,21 @@ func (r *resolver) resolveRepetition(d *rawDocument) error {
 	if !ok || a.transition.term.Realization == nil || initial.Type != stateType {
 		return &Diagnostic{Category: "type", Message: "iteration transition must consume and return the initial state type", At: a.transition.origin}
 	}
-	if a.stop == nil {
-		return &Diagnostic{Category: "syntax", Message: "iteration requires a post-update stop clause", At: d.origin}
+	if (a.stop == nil) == (a.guard == nil) {
+		return &Diagnostic{Category: "syntax", Message: "iteration requires exactly one control policy", At: d.origin}
 	}
-	if a.stop.relation.term.Operation != "greater_than" {
+	if a.stop != nil && a.stop.relation.term.Operation != "greater_than" {
 		return &Diagnostic{Category: "term", Message: "iteration stopping requires strict greater-than", Reference: a.stop.relation.term.Canonical, At: a.stop.relation.origin}
 	}
-	limit, err := r.scalar(a.stop.limit)
-	if err != nil {
-		return err
+	if a.guard != nil && a.guard.relation.term.Operation != "greater_than" {
+		return &Diagnostic{Category: "term", Message: "iteration guarding requires strict greater-than", Reference: a.guard.relation.term.Canonical, At: a.guard.relation.origin}
+	}
+	var limit Reference
+	if a.stop != nil {
+		limit, err = r.scalar(a.stop.limit)
+		if err != nil {
+			return err
+		}
 	}
 
 	resultType, property := stateType, "iterate_final"
@@ -36,7 +42,11 @@ func (r *resolver) resolveRepetition(d *rawDocument) error {
 	} else {
 		root.Rule = &Commitment{"copy_value", d.origin}
 	}
-	r.out.Outcome = Outcome{Property: property, Participants: []Reference{initial, limit}, Origins: root.Origins}
+	participants := []Reference{initial}
+	if a.stop != nil {
+		participants = append(participants, limit)
+	}
+	r.out.Outcome = Outcome{Property: property, Participants: participants, Origins: root.Origins}
 
 	acc := Binder{ID: r.id("accumulator"), Type: stateType, Origin: a.initial.origin}
 	accRef := Reference{ID: acc.ID, Type: stateType, Origin: a.initial.origin}
@@ -56,21 +66,27 @@ func (r *resolver) resolveRepetition(d *rawDocument) error {
 		}
 	}
 	var stopObservation *Node
-	if a.stop.left.state {
-		if stateType != "int64" {
-			return &Diagnostic{Category: "type", Message: "whole-state stopping requires int64 state", At: a.stop.left.origin}
-		}
-	} else {
-		stopObservation, err = r.resolveObservation(a.stop.left, &accRef, "stopping", "iteration")
-		if err != nil {
-			return err
+	if a.stop != nil {
+		if a.stop.left.state {
+			if stateType != "int64" {
+				return &Diagnostic{Category: "type", Message: "whole-state stopping requires int64 state", At: a.stop.left.origin}
+			}
+		} else {
+			stopObservation, err = r.resolveObservation(a.stop.left, &accRef, "stopping", "iteration")
+			if err != nil {
+				return err
+			}
 		}
 	}
 
 	createAcc := &Node{Kind: "create_accumulator", Type: "unit", Binder: &acc, Target: root.ID, Source: &initial, Origins: root.Origins}
 	repeat := unit("repeat", d.origin)
 	repeat.ID = r.id("iteration")
-	repeat.Rule = &Commitment{"post_update_targeted_exit", a.stop.origin}
+	if a.stop != nil {
+		repeat.Rule = &Commitment{"post_update_targeted_exit", a.stop.origin}
+	} else {
+		repeat.Rule = &Commitment{"pre_update_targeted_exit", a.guard.origin}
+	}
 	transition, err := r.instantiate(*a.transition.term.Realization, map[string]Reference{role: accRef}, a.transition.origin)
 	if err != nil {
 		return err
@@ -83,7 +99,37 @@ func (r *resolver) resolveRepetition(d *rawDocument) error {
 	if err != nil {
 		return err
 	}
-	repeat.Items = []*Node{boundUpdate}
+	repeat.Items = []*Node{}
+	if a.guard != nil {
+		left, leftErr := r.resolveObservation(a.guard.left, &accRef, "left guard", "iteration")
+		if leftErr != nil {
+			return leftErr
+		}
+		right, rightErr := r.resolveObservation(a.guard.right, &accRef, "right guard", "iteration")
+		if rightErr != nil {
+			return rightErr
+		}
+		leftBinder := Binder{ID: r.id("guardLeft"), Type: "int64", Origin: a.guard.left.origin}
+		rightBinder := Binder{ID: r.id("guardRight"), Type: "int64", Origin: a.guard.right.origin}
+		leftRef := Reference{ID: leftBinder.ID, Type: "int64", Origin: a.guard.left.origin}
+		rightRef := Reference{ID: rightBinder.ID, Type: "int64", Origin: a.guard.right.origin}
+		comparison := &Node{Kind: "greater_than", Type: "boolean", Left: &leftRef, Right: &rightRef, Rule: &Commitment{"exact_int64", vo(a.guard.relation.term)}, Origins: []Origin{a.guard.origin, a.guard.left.origin, a.guard.right.origin, vo(a.guard.relation.term)}}
+		rightThenComparison, bindErr := r.consumeResult(right, rightBinder, comparison, a.guard.right.origin)
+		if bindErr != nil {
+			return bindErr
+		}
+		guard, bindErr := r.consumeResult(left, leftBinder, rightThenComparison, a.guard.left.origin)
+		if bindErr != nil {
+			return bindErr
+		}
+		negated := &Node{Kind: "not", Type: "boolean", Items: []*Node{guard}, Origins: []Origin{a.guard.origin}}
+		branch := unit("branch", a.guard.origin)
+		branch.Test = negated
+		branch.Then = unit("exit_iteration", a.guard.origin)
+		branch.Then.Target = repeat.ID
+		repeat.Items = append(repeat.Items, branch)
+	}
+	repeat.Items = append(repeat.Items, boundUpdate)
 
 	root.Items = []*Node{createAcc}
 	if a.prefix {
@@ -112,22 +158,24 @@ func (r *resolver) resolveRepetition(d *rawDocument) error {
 		root.Items = append(root.Items, repeat, ret)
 	}
 
-	left := accRef
-	comparison := &Node{Kind: "greater_than", Type: "boolean", Left: &left, Right: &limit, Rule: &Commitment{"exact_int64", vo(a.stop.relation.term)}, Origins: []Origin{a.stop.origin, a.stop.left.origin, vo(a.stop.relation.term)}}
-	if stopObservation != nil {
-		comparison, err = r.consumeObservation(stopObservation, a.stop.left.origin, func(observed Reference) *Node {
-			comparison.Left = &observed
-			return comparison
-		})
-		if err != nil {
-			return err
+	if a.stop != nil {
+		left := accRef
+		comparison := &Node{Kind: "greater_than", Type: "boolean", Left: &left, Right: &limit, Rule: &Commitment{"exact_int64", vo(a.stop.relation.term)}, Origins: []Origin{a.stop.origin, a.stop.left.origin, vo(a.stop.relation.term)}}
+		if stopObservation != nil {
+			comparison, err = r.consumeObservation(stopObservation, a.stop.left.origin, func(observed Reference) *Node {
+				comparison.Left = &observed
+				return comparison
+			})
+			if err != nil {
+				return err
+			}
 		}
+		branch := unit("branch", a.stop.origin)
+		branch.Test = comparison
+		branch.Then = unit("exit_iteration", a.stop.origin)
+		branch.Then.Target = repeat.ID
+		repeat.Items = append(repeat.Items, branch)
 	}
-	branch := unit("branch", a.stop.origin)
-	branch.Test = comparison
-	branch.Then = unit("exit_iteration", a.stop.origin)
-	branch.Then.Target = repeat.ID
-	repeat.Items = append(repeat.Items, branch)
 
 	r.out.Body, err = r.bindSequences(r.sequenceBindings, root)
 	if err != nil {

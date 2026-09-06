@@ -104,7 +104,7 @@ func TestCheckpoint23GatherGuardComputedAndEmpty(t *testing.T) {
 				if lastRead < 0 || i != lastRead+2 { // bind_result is the ordinary provenance edge
 					t.Fatalf("append is not immediately downstream of read/binding: %d/%d", lastRead, i)
 				}
-				if event.Left == nil || event.Left.Source != x.Trace[lastRead].SemanticID || event.Value == nil || *event.Value != *x.Trace[lastRead].Value {
+				if event.Left == nil || event.Left.Source != x.Trace[lastRead].SemanticID || event.Left.SourceActivation != x.Trace[lastRead].Activation || event.Value == nil || *event.Value != *x.Trace[lastRead].Value {
 					t.Fatalf("append provenance = %#v after %#v", event, x.Trace[lastRead])
 				}
 				appends++
