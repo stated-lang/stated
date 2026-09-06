@@ -13,6 +13,14 @@ type resolver struct {
 	completed        []*Store
 	maintained       []*Store
 	library          *definitionLibrary
+	prepared         []resolvedPreparation
+}
+
+type resolvedPreparation struct {
+	producer  *Node
+	binder    Binder
+	reference Reference
+	origin    Origin
 }
 
 func Compile(source string, context Context, vocabulary Vocabulary, profile Profile) (*Composition, error) {
@@ -204,6 +212,9 @@ func (r *resolver) update(s *Store, v Reference, o Origin) *Node {
 	return n
 }
 func (r *resolver) resolve(d *rawDocument) error {
+	if err := r.resolvePreparations(d); err != nil {
+		return err
+	}
 	if d.aggregation != nil {
 		return r.resolveAggregation(d)
 	}
@@ -426,7 +437,10 @@ func (r *resolver) resolveProduction(d *rawDocument) error {
 		Rule: &Commitment{"copy_on_return", vo(d.production.term)}, Origins: root.Origins}
 	root.Items = []*Node{create, tr, ret}
 	r.out.Body, err = r.bindSequences(r.sequenceBindings, root)
-	return err
+	if err != nil {
+		return err
+	}
+	return r.enclosePreparations(d)
 }
 
 // consumeResult lowers the producer-consumer composition relationship. The
@@ -510,5 +524,57 @@ func (r *resolver) resolveAggregation(d *rawDocument) error {
 	ret := &Node{Kind: "return_integer", Type: "int64", Source: &ref, Origins: root.Origins}
 	root.Items = []*Node{create, tr, ret}
 	r.out.Body, err = r.bindSequences(r.sequenceBindings, root)
-	return err
+	if err != nil {
+		return err
+	}
+	return r.enclosePreparations(d)
+}
+
+// enclosePreparations resolves ordinary integer definitions and folds their
+// result bindings around the unchanged final computation in reverse, yielding
+// written-order eager execution at runtime.
+func (r *resolver) enclosePreparations(d *rawDocument) error {
+	if len(d.preparations) == 0 {
+		return nil
+	}
+	// Preparations must be resolved before condition references. Parsing already
+	// establishes declarations, so resolve() calls this initializer first.
+	consumer := r.out.Body
+	for i := len(r.prepared) - 1; i >= 0; i-- {
+		p := r.prepared[i]
+		var err error
+		consumer, err = r.consumeResult(p.producer, p.binder, consumer, p.origin)
+		if err != nil {
+			return err
+		}
+	}
+	r.out.Body = consumer
+	return nil
+}
+
+func (r *resolver) resolvePreparations(d *rawDocument) error {
+	for _, prep := range d.preparations {
+		outer := r.sequenceBindings
+		r.sequenceBindings = nil
+		source, err := r.participant(prep.expression.source, "sequence<int64>")
+		if err != nil {
+			r.sequenceBindings = outer
+			return err
+		}
+		producer, err := r.instantiate(*prep.expression.concept.term.Realization, map[string]Reference{"source": source}, prep.expression.concept.origin)
+		if err != nil {
+			r.sequenceBindings = outer
+			return err
+		}
+		producer.Origins = append(producer.Origins, vo(prep.expression.concept.term))
+		producer, err = r.bindSequences(r.sequenceBindings, producer)
+		r.sequenceBindings = outer
+		if err != nil {
+			return err
+		}
+		binder := Binder{ID: r.id("preparedInteger"), Type: "int64", Origin: prep.resultOrigin}
+		ref := Reference{ID: binder.ID, Type: "int64", Origin: prep.resultOrigin, Via: []Origin{vo(prep.expression.concept.term)}}
+		r.prepared = append(r.prepared, resolvedPreparation{producer: producer, binder: binder, reference: ref, origin: prep.origin})
+	}
+	return nil
 }

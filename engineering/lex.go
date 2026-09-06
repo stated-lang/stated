@@ -47,6 +47,7 @@ type termUse struct {
 }
 type rawRef struct {
 	integer   *rawInteger
+	prepared  int
 	expr      *rawSequence
 	text      string
 	origin    Origin
@@ -86,20 +87,28 @@ type rawActivity struct {
 	updateStore rawRef
 }
 type rawDocument struct {
-	aggregation *termUse
-	production  *termUse
-	retention   *termUse
-	outcome     Term
-	origin      Origin
-	inputs      []rawRef
-	activities  []*rawActivity
+	preparations []rawPreparation
+	aggregation  *termUse
+	production   *termUse
+	retention    *termUse
+	outcome      Term
+	origin       Origin
+	inputs       []rawRef
+	activities   []*rawActivity
 }
 type parser struct {
-	tokens []token
-	pos    int
-	v      Vocabulary
-	c      Context
-	err    error
+	tokens       []token
+	pos          int
+	v            Vocabulary
+	c            Context
+	err          error
+	preparations []rawPreparation
+}
+
+type rawPreparation struct {
+	expression   rawInteger
+	origin       Origin
+	resultOrigin Origin
 }
 
 func (p *parser) at() Origin { s := p.tokens[p.pos].span; return Origin{Kind: "source", Span: &s} }
@@ -221,12 +230,43 @@ func parse(source string, v Vocabulary, c Context) (*rawDocument, error) {
 		return nil, e
 	}
 	p := &parser{tokens: ts, v: v, c: c}
+	// Preparation is a bounded document relationship, not a sentence splitter:
+	// every delimiter and continuation is consumed from the token stream.
+	for p.err == nil && (p.matches("First compute") || p.matches("Then compute")) {
+		start := p.pos
+		if len(p.preparations) == 0 {
+			p.need("First compute")
+		} else {
+			p.need("Then compute")
+		}
+		ref := p.integerRef()
+		if ref.integer == nil {
+			p.fail("type", "preparation requires an integer concept expression", ref.text, ref.origin)
+			break
+		}
+		p.need(".")
+		prep := rawPreparation{expression: *ref.integer, origin: p.span(start), resultOrigin: ref.origin}
+		p.preparations = append(p.preparations, prep)
+	}
+	if len(p.preparations) > 0 {
+		p.need("Then")
+	}
 	d := &rawDocument{}
 	start := p.pos
 	if u := p.term("production", false); u != nil {
-		return p.production(u, start)
+		d, e := p.production(u, start)
+		if d != nil {
+			d.preparations = p.preparations
+		}
+		return d, e
 	} else if u := p.term("aggregation", false); u != nil {
-		return p.aggregation(u, start)
+		d, e := p.aggregation(u, start)
+		if d != nil {
+			d.preparations = p.preparations
+		}
+		return d, e
+	} else if len(p.preparations) > 0 {
+		p.fail("syntax", "expected collection production or scalar aggregation after preparation", p.tokens[p.pos].text, p.at())
 	} else if p.eat("Check for") {
 		t := p.term("outcome_unary", true)
 		if t != nil {
@@ -281,6 +321,7 @@ func parse(source string, v Vocabulary, c Context) (*rawDocument, error) {
 	if p.err != nil {
 		return nil, p.err
 	}
+	d.preparations = p.preparations
 	return d, nil
 }
 func (p *parser) activity() *rawActivity {

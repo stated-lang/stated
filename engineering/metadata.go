@@ -204,6 +204,8 @@ func validate(v Vocabulary, p Profile, c Context) error {
 			if t.Realization == nil || t.Realization.Kind != "composed" || len(t.ResultForms) == 0 {
 				return metadataError(path, "sequence concept needs a source realization and result reference forms")
 			}
+		}
+		if t.Category == "sequence_concept" || t.Category == "integer_concept" && len(t.ResultForms) > 0 {
 			seen := map[string]bool{}
 			for _, form := range t.ResultForms {
 				key, err := phraseKey(form)
@@ -213,7 +215,7 @@ func validate(v Vocabulary, p Profile, c Context) error {
 				seen[key] = true
 			}
 		} else if len(t.ResultForms) != 0 {
-			return metadataError(path, "result forms only belong to sequence concepts")
+			return metadataError(path, "result forms only belong to sequence/integer concepts")
 		}
 		operations[t.Category+"/"+t.Operation] = true
 		f, ok := frames[t.Category][t.Operation]
