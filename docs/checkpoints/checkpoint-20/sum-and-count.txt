@@ -1,0 +1,1 @@
+Return the pair consisting of the sum of the first component of the accumulated value and the input value using checked addition and the sum of the second component of the accumulated value and one using checked addition.

@@ -200,6 +200,12 @@ func (p *parser) preparationExpression() rawPreparation {
 	var ref rawRef
 	resultType := "sequence<int64>"
 	if selected.term.Category == "integer_concept" {
+		for _, participant := range selected.term.Participants {
+			if participant.Name == "result" && participant.Type != "int64" {
+				p.fail("type", "pair results cannot be prepared", selected.term.Canonical, use.origin)
+				return rawPreparation{}
+			}
+		}
 		resultType = "int64"
 		ref = rawRef{text: selected.term.Canonical, integer: &rawInteger{concept: use, source: p.sequenceRef(false)}}
 	} else {
@@ -286,7 +292,7 @@ func (p *parser) binaryIntegerTerm(required bool) *termUse {
 	}
 	var matches []match
 	for _, t := range p.v.Terms {
-		if _, ok := binaryIntegerParticipants(t); !ok {
+		if _, _, ok := accumulationUpdateParticipants(t); !ok {
 			continue
 		}
 		for _, f := range t.Forms {

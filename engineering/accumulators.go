@@ -9,12 +9,15 @@ func checkedInt64Add(a, b int64) (int64, bool) {
 	return a + b, true
 }
 
-// Mutable scalar storage is private to its owning value-scope activation.
-// Inputs and bound integer results are immutable scalar cells, never accumulators.
+// Mutable accumulator storage is private to its owning value-scope activation.
+// It contains one complete int64 or pair value; pair components are never
+// independently mutable.
 type runtimeAccumulator struct {
 	id          string
 	activation  uint64
+	typ         string
 	value       int64
+	pair        Pair
 	declaration *Node
 }
 
@@ -22,11 +25,11 @@ func (e *evaluator) preflightScalar(n *Node) error {
 	bad := func() error { return e.fail("execution_unsupported", "invalid scalar operation contract", n) }
 	switch n.Kind {
 	case "create_accumulator":
-		if n.Type != "unit" || n.Binder == nil || n.Binder.ID == "" || n.Binder.Type != "int64" || n.Target == "" || (n.Integer == nil) == (n.Source == nil) || n.Source != nil && n.Source.Type != "int64" {
+		if n.Type != "unit" || n.Binder == nil || n.Binder.ID == "" || (n.Binder.Type != "int64" && n.Binder.Type != "pair<int64,int64>") || n.Target == "" || (n.Integer == nil) == (n.Source == nil) || n.Source != nil && n.Source.Type != n.Binder.Type || n.Integer != nil && n.Binder.Type != "int64" {
 			return bad()
 		}
 	case "replace_accumulator":
-		if n.Type != "unit" || n.Source == nil || n.Source.Type != "int64" || n.Right == nil || n.Right.Type != "int64" || len(n.Items) != 0 {
+		if n.Type != "unit" || n.Source == nil || (n.Source.Type != "int64" && n.Source.Type != "pair<int64,int64>") || n.Right == nil || n.Right.Type != n.Source.Type || len(n.Items) != 0 {
 			return bad()
 		}
 	case "checked_add_store":
@@ -39,6 +42,18 @@ func (e *evaluator) preflightScalar(n *Node) error {
 		}
 	case "integer_value", "return_integer":
 		if n.Type != "int64" || n.Source == nil || n.Source.Type != "int64" {
+			return bad()
+		}
+	case "return_pair":
+		if n.Type != "pair<int64,int64>" || n.Source == nil || n.Source.Type != n.Type {
+			return bad()
+		}
+	case "construct_pair":
+		if n.Type != "pair<int64,int64>" || len(n.Items) != 2 || n.Items[0] == nil || n.Items[0].Type != "int64" || n.Items[1] == nil || n.Items[1].Type != "int64" {
+			return bad()
+		}
+	case "first_component", "second_component":
+		if n.Type != "int64" || len(n.Items) != 1 || n.Items[0] == nil || n.Items[0].Type != "pair<int64,int64>" {
 			return bad()
 		}
 	case "checked_add_value":
@@ -60,32 +75,55 @@ func (e *evaluator) evalScalar(n *Node, env *activation, id uint64) (flow, error
 			return flow{}, e.fail("execution_state", "accumulator is already initialized", n)
 		}
 		value := int64(0)
+		pair := Pair{}
 		if n.Integer != nil {
 			value = *n.Integer
-		} else {
+		} else if n.Binder.Type == "int64" {
 			operand, err := e.scalar(n.Source, env, n)
 			if err != nil {
 				return flow{}, err
 			}
 			value = operand.Value
+		} else {
+			var err error
+			pair, _, _, err = e.pair(n.Source, env, n)
+			if err != nil {
+				return flow{}, err
+			}
 		}
-		accumulator := &runtimeAccumulator{id: n.Binder.ID, activation: id, value: value, declaration: n}
-		owner.values[accumulator.id] = cell{scalar: true, accumulator: accumulator}
+		accumulator := &runtimeAccumulator{id: n.Binder.ID, activation: id, typ: n.Binder.Type, value: value, pair: pair, declaration: n}
+		owner.values[accumulator.id] = cell{scalar: n.Binder.Type == "int64", pairValue: n.Binder.Type == "pair<int64,int64>", accumulator: accumulator}
 		owner.accumulators = append(owner.accumulators, accumulator)
-		e.emit(n, id, TraceEvent{Kind: "accumulator_initialize", Source: accumulator.id, SourceActivation: id, Value: intValue(accumulator.value), Target: n.Target, TargetActivation: owner.id})
+		event := TraceEvent{Kind: "accumulator_initialize", Source: accumulator.id, SourceActivation: id, Target: n.Target, TargetActivation: owner.id}
+		if accumulator.typ == "int64" {
+			event.Value = intValue(accumulator.value)
+		} else {
+			event.Pair = pairPointer(accumulator.pair)
+		}
+		e.emit(n, id, event)
 		return flow{}, nil
 	case "replace_accumulator":
 		prior, ok := env.lookup(n.Source.ID)
 		if !ok || prior.accumulator == nil {
 			return flow{}, e.fail("execution_state", "replacement requires a private accumulator", n)
 		}
-		updated, err := e.scalar(n.Right, env, n)
-		if err != nil {
-			return flow{}, err
+		if prior.accumulator.typ == "int64" {
+			updated, err := e.scalar(n.Right, env, n)
+			if err != nil {
+				return flow{}, err
+			}
+			old := prior.accumulator.value
+			prior.accumulator.value = updated.Value
+			e.emit(n, id, TraceEvent{Kind: "accumulator_replace", Source: prior.accumulator.id, SourceActivation: prior.accumulator.activation, Prior: intValue(old), Value: intValue(updated.Value)})
+		} else {
+			updated, _, _, err := e.pair(n.Right, env, n)
+			if err != nil {
+				return flow{}, err
+			}
+			old := prior.accumulator.pair
+			prior.accumulator.pair = updated
+			e.emit(n, id, TraceEvent{Kind: "accumulator_replace", Source: prior.accumulator.id, SourceActivation: prior.accumulator.activation, PriorPair: pairPointer(old), Pair: pairPointer(updated)})
 		}
-		old := prior.accumulator.value
-		prior.accumulator.value = updated.Value
-		e.emit(n, id, TraceEvent{Kind: "accumulator_replace", Source: prior.accumulator.id, SourceActivation: prior.accumulator.activation, Prior: intValue(old), Value: intValue(updated.Value)})
 		return flow{}, nil
 	case "integer_literal":
 		return flow{kind: integerResult, integer: *n.Integer}, nil
@@ -98,6 +136,45 @@ func (e *evaluator) evalScalar(n *Node, env *activation, id uint64) (flow, error
 			e.emit(n, id, TraceEvent{Kind: "integer_return", Source: operand.Source, SourceActivation: operand.SourceActivation, Value: intValue(operand.Value), ResultType: "int64"})
 		}
 		return flow{kind: integerResult, integer: operand.Value, scalarSource: operand.Source, scalarActivation: operand.SourceActivation}, nil
+	case "return_pair":
+		value, source, activation, err := e.pair(n.Source, env, n)
+		if err != nil {
+			return flow{}, err
+		}
+		e.emit(n, id, TraceEvent{Kind: "pair_return", Source: source, SourceActivation: activation, Pair: pairPointer(value), ResultType: n.Type})
+		return flow{kind: pairResult, pair: value, scalarSource: source, scalarActivation: activation}, nil
+	case "construct_pair":
+		first, err := e.eval(n.Items[0], env)
+		if err != nil {
+			return flow{}, err
+		}
+		if first.kind != integerResult {
+			return flow{}, e.fail("execution_state", "first pair component must return integer", n)
+		}
+		second, err := e.eval(n.Items[1], env)
+		if err != nil {
+			return flow{}, err
+		}
+		if second.kind != integerResult {
+			return flow{}, e.fail("execution_state", "second pair component must return integer", n)
+		}
+		pair := Pair{First: first.integer, Second: second.integer}
+		e.emit(n, id, TraceEvent{Kind: "pair_construct", Pair: pairPointer(pair), ResultType: n.Type})
+		return flow{kind: pairResult, pair: pair, scalarSource: n.ID, scalarActivation: id}, nil
+	case "first_component", "second_component":
+		operand, err := e.eval(n.Items[0], env)
+		if err != nil {
+			return flow{}, err
+		}
+		if operand.kind != pairResult {
+			return flow{}, e.fail("execution_state", "projection operand must return pair", n)
+		}
+		value := operand.pair.First
+		if n.Kind == "second_component" {
+			value = operand.pair.Second
+		}
+		e.emit(n, id, TraceEvent{Kind: n.Kind, Source: operand.scalarSource, SourceActivation: operand.scalarActivation, Value: intValue(value), Pair: pairPointer(operand.pair), ResultType: "int64"})
+		return flow{kind: integerResult, integer: value, scalarSource: n.ID, scalarActivation: id}, nil
 	case "checked_add_value":
 		left, err := e.eval(n.Items[0], env)
 		if err != nil {

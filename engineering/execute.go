@@ -13,13 +13,25 @@ const DefaultStepBudget uint64 = 100000
 type RuntimeValue struct {
 	typ      string
 	integer  int64
+	pair     Pair
 	sequence []int64
 }
 
 func RuntimeInt(n int64) RuntimeValue { return RuntimeValue{typ: "int64", integer: n} }
+func RuntimePair(first, second int64) RuntimeValue {
+	return RuntimeValue{typ: "pair<int64,int64>", pair: Pair{First: first, Second: second}}
+}
 func RuntimeSequence(values []int64) RuntimeValue {
 	return RuntimeValue{typ: "sequence<int64>", sequence: values}
 }
+
+// Pair is the one bounded immutable product value supported by the runtime.
+type Pair struct {
+	First  int64
+	Second int64
+}
+
+func (p Pair) MarshalJSON() ([]byte, error) { return json.Marshal([2]int64{p.First, p.Second}) }
 
 type ExecutionOptions struct {
 	StepBudget uint64
@@ -31,13 +43,22 @@ type Execution struct {
 	Result     *bool        `json:"result,omitempty"`
 	Collection *[]int64     `json:"-"`
 	Integer    *int64       `json:"-"`
+	Pair       *Pair        `json:"-"`
 	Steps      uint64       `json:"steps"`
 	Trace      []TraceEvent `json:"trace,omitempty"`
 }
 
-// MarshalJSON preserves boolean and sequence wire shapes. Integer results carry
-// an explicit int64 tag, including a present numeric zero on successful empty input.
+// MarshalJSON preserves historical boolean/sequence shapes and gives integer
+// and pair values explicit stable result-type tags.
 func (x Execution) MarshalJSON() ([]byte, error) {
+	if x.Pair != nil {
+		return json.Marshal(struct {
+			ResultType string       `json:"result_type"`
+			Result     Pair         `json:"result"`
+			Steps      uint64       `json:"steps"`
+			Trace      []TraceEvent `json:"trace,omitempty"`
+		}{"pair<int64,int64>", *x.Pair, x.Steps, x.Trace})
+	}
 	if x.Integer != nil {
 		return json.Marshal(struct {
 			ResultType string       `json:"result_type"`
@@ -67,6 +88,7 @@ type TraceOperand struct {
 }
 type TraceEvent struct {
 	Prior            *int64        `json:"prior,omitempty"`
+	PriorPair        *Pair         `json:"prior_pair,omitempty"`
 	Contribution     *int64        `json:"contribution,omitempty"`
 	Step             uint64        `json:"step"`
 	Kind             string        `json:"kind"`
@@ -80,6 +102,7 @@ type TraceEvent struct {
 	SourceActivation uint64        `json:"source_activation,omitempty"`
 	Position         *int          `json:"position,omitempty"`
 	Value            *int64        `json:"value,omitempty"`
+	Pair             *Pair         `json:"pair,omitempty"`
 	Left             *TraceOperand `json:"left,omitempty"`
 	Right            *TraceOperand `json:"right,omitempty"`
 	Result           *bool         `json:"result,omitempty"`
@@ -113,7 +136,7 @@ func DecodeRuntimeInputs(data []byte, inputs []Input) (map[string]RuntimeValue, 
 		}
 		b := bytes.TrimSpace(raw[key])
 		if len(b) == 0 || bytes.Equal(b, []byte("null")) {
-			return nil, inputError(key, "null is not an integer or sequence")
+			return nil, inputError(key, "null is not a supported typed value")
 		}
 		switch in.Type {
 		case "int64":
@@ -122,6 +145,18 @@ func DecodeRuntimeInputs(data []byte, inputs []Input) (map[string]RuntimeValue, 
 				return nil, inputError(key, "expected signed 64-bit integer")
 			}
 			out[key] = RuntimeInt(n)
+		case "pair<int64,int64>":
+			var elements []json.RawMessage
+			if b[0] != '[' || json.Unmarshal(b, &elements) != nil || len(elements) != 2 {
+				return nil, inputError(key, "expected exactly two signed 64-bit integers")
+			}
+			var values [2]int64
+			for i, element := range elements {
+				if bytes.Equal(bytes.TrimSpace(element), []byte("null")) || json.Unmarshal(element, &values[i]) != nil {
+					return nil, inputError(key, fmt.Sprintf("component %d must be a signed 64-bit integer", i))
+				}
+			}
+			out[key] = RuntimePair(values[0], values[1])
 		case "sequence<int64>":
 			// Decode elements individually: encoding/json otherwise accepts null as zero.
 			var elements []json.RawMessage
@@ -163,6 +198,8 @@ type cell struct {
 	scalarActivation uint64
 	integer          int64
 	scalar           bool
+	pair             Pair
+	pairValue        bool
 	sequence         *runtimeSequence
 	position         *int
 }
@@ -199,11 +236,13 @@ const (
 	booleanResult
 	sequenceResult
 	integerResult
+	pairResult
 	targetedStop
 )
 
 type flow struct {
 	integer          int64
+	pair             Pair
 	scalarSource     string
 	scalarActivation uint64
 	sequence         *runtimeSequence
@@ -254,9 +293,10 @@ func (e *evaluator) emit(n *Node, act uint64, event TraceEvent) {
 	}
 	e.execution.Trace = append(e.execution.Trace, event)
 }
-func boolValue(v bool) *bool  { return &v }
-func intValue(v int64) *int64 { return &v }
-func position(v int) *int     { return &v }
+func boolValue(v bool) *bool   { return &v }
+func intValue(v int64) *int64  { return &v }
+func pairPointer(v Pair) *Pair { return &v }
+func position(v int) *int      { return &v }
 
 // Execute creates all state locally. The composition and supplied slices are read-only.
 func Execute(c *Composition, inputs map[string]RuntimeValue, options ExecutionOptions) (Execution, error) {
@@ -281,6 +321,8 @@ func Execute(c *Composition, inputs map[string]RuntimeValue, options ExecutionOp
 		switch v.typ {
 		case "int64":
 			root.values["input:"+in.ID] = cell{integer: v.integer, scalar: true}
+		case "pair<int64,int64>":
+			root.values["input:"+in.ID] = cell{pair: v.pair, pairValue: true}
 		case "sequence<int64>":
 			root.values["input:"+in.ID] = cell{sequence: &runtimeSequence{id: "input:" + in.ID, values: v.sequence}}
 		default:
@@ -312,6 +354,9 @@ func Execute(c *Composition, inputs map[string]RuntimeValue, options ExecutionOp
 		e.execution.Result = boolValue(result.value)
 	case result.kind == integerResult && c.Body.Type == "int64":
 		e.execution.Integer = intValue(result.integer)
+	case result.kind == pairResult && c.Body.Type == "pair<int64,int64>":
+		pair := result.pair
+		e.execution.Pair = &pair
 	case result.kind == sequenceResult && c.Body.Type == "sequence<int64>":
 		e.execution.Collection = &result.sequence.values
 	default:
@@ -377,10 +422,10 @@ func (e *evaluator) preflight(n *Node, path string) error {
 	unsupported := func(msg string) error { return e.fail("execution_unsupported", msg, n) }
 	switch n.Kind {
 	case "value_scope":
-		if n.ID == "" || n.Rule == nil || !((n.Type == "sequence<int64>" && n.Rule.Value == "copy_on_return") || (n.Type == "int64" && n.Rule.Value == "copy_value")) {
+		if n.ID == "" || n.Rule == nil || !((n.Type == "sequence<int64>" && n.Rule.Value == "copy_on_return") || ((n.Type == "int64" || n.Type == "pair<int64,int64>") && n.Rule.Value == "copy_value")) {
 			return unsupported("unsupported value scope")
 		}
-	case "create_accumulator", "replace_accumulator", "checked_add_store", "checked_add_value", "integer_literal", "integer_value", "return_integer":
+	case "create_accumulator", "replace_accumulator", "checked_add_store", "checked_add_value", "integer_literal", "integer_value", "return_integer", "return_pair", "construct_pair", "first_component", "second_component":
 		if err := e.preflightScalar(n); err != nil {
 			return err
 		}
@@ -389,7 +434,7 @@ func (e *evaluator) preflight(n *Node, path string) error {
 			return unsupported("unsupported value return")
 		}
 	case "bind_result":
-		if n.Binder == nil || len(n.Items) != 2 || (n.Binder.Type != "sequence<int64>" && n.Binder.Type != "int64") || n.Items[0].Type != n.Binder.Type || n.Items[1].Type != n.Type {
+		if n.Binder == nil || len(n.Items) != 2 || (n.Binder.Type != "sequence<int64>" && n.Binder.Type != "int64" && n.Binder.Type != "pair<int64,int64>") || n.Items[0].Type != n.Binder.Type || n.Items[1].Type != n.Type {
 			return unsupported("incompatible result binding")
 		}
 	case "search":
@@ -450,7 +495,7 @@ func (e *evaluator) preflight(n *Node, path string) error {
 			return unsupported("traversal exit needs one target and no result")
 		}
 	case "definition_instance":
-		if n.Instance == nil || len(n.Items) != 1 || n.Items[0].Type != n.Type || (n.Type != "boolean" && n.Type != "sequence<int64>" && n.Type != "int64") {
+		if n.Instance == nil || len(n.Items) != 1 || n.Items[0].Type != n.Type || (n.Type != "boolean" && n.Type != "sequence<int64>" && n.Type != "int64" && n.Type != "pair<int64,int64>") {
 			return unsupported("definition instance requires one resolved body")
 		}
 	case "membership":
@@ -496,6 +541,22 @@ func (e *evaluator) scalar(ref *Reference, env *activation, n *Node) (TraceOpera
 		operand.SourceActivation = v.sequence.activation
 	}
 	return operand, nil
+}
+func (e *evaluator) pair(ref *Reference, env *activation, n *Node) (Pair, string, uint64, error) {
+	if ref == nil {
+		return Pair{}, "", 0, e.fail("execution_state", "missing pair reference", n)
+	}
+	v, ok := env.lookup(ref.ID)
+	if !ok || !v.pairValue {
+		return Pair{}, "", 0, e.fail("execution_state", "unbound pair reference: "+ref.ID, n)
+	}
+	value, source, activation := v.pair, v.scalarSource, v.scalarActivation
+	if v.accumulator != nil {
+		value = v.accumulator.pair
+		source = v.accumulator.id
+		activation = v.accumulator.activation
+	}
+	return value, source, activation, nil
 }
 func (e *evaluator) source(ref *Reference, env *activation, n *Node) (*runtimeSequence, error) {
 	if ref == nil {
@@ -569,7 +630,7 @@ func (e *evaluator) eval(n *Node, env *activation) (flow, error) {
 	e.next++
 	id := e.next
 	switch n.Kind {
-	case "create_accumulator", "replace_accumulator", "checked_add_store", "checked_add_value", "integer_literal", "integer_value", "return_integer":
+	case "create_accumulator", "replace_accumulator", "checked_add_store", "checked_add_value", "integer_literal", "integer_value", "return_integer", "return_pair", "construct_pair", "first_component", "second_component":
 		return e.evalScalar(n, env, id)
 	case "value_scope":
 		frame := &activation{parent: env, values: map[string]cell{}, scope: n.ID, id: id}
@@ -584,6 +645,13 @@ func (e *evaluator) eval(n *Node, env *activation) (flow, error) {
 				return flow{}, e.fail("execution_state", "value scope must return integer", n)
 			}
 			e.emit(n, id, TraceEvent{Kind: "integer_complete", ResultType: n.Type, Value: intValue(out.integer)})
+			return out, nil
+		}
+		if n.Type == "pair<int64,int64>" {
+			if out.kind != pairResult {
+				return flow{}, e.fail("execution_state", "value scope must return pair", n)
+			}
+			e.emit(n, id, TraceEvent{Kind: "pair_complete", ResultType: n.Type, Pair: &out.pair})
 			return out, nil
 		}
 		if out.kind != sequenceResult {
@@ -619,6 +687,14 @@ func (e *evaluator) eval(n *Node, env *activation) (flow, error) {
 			e.emit(n, id, TraceEvent{Kind: "result_bind", Source: out.scalarSource, SourceActivation: out.scalarActivation, ResultType: "int64", Value: intValue(out.integer)})
 			return e.eval(n.Items[1], frame)
 		}
+		if n.Binder.Type == "pair<int64,int64>" {
+			if out.kind != pairResult {
+				return flow{}, e.fail("execution_state", "binding requires pair result", n)
+			}
+			frame := &activation{parent: env, values: map[string]cell{n.Binder.ID: {pair: out.pair, pairValue: true, scalarSource: out.scalarSource, scalarActivation: out.scalarActivation}}, id: id}
+			e.emit(n, id, TraceEvent{Kind: "result_bind", Source: out.scalarSource, SourceActivation: out.scalarActivation, ResultType: n.Binder.Type, Pair: &out.pair})
+			return e.eval(n.Items[1], frame)
+		}
 		if out.kind != sequenceResult {
 			return flow{}, e.fail("execution_state", "binding requires sequence result", n)
 		}
@@ -643,6 +719,9 @@ func (e *evaluator) eval(n *Node, env *activation) (flow, error) {
 		} else if out.kind == integerResult && n.Type == "int64" {
 			event.ResultType = n.Type
 			event.Value = intValue(out.integer)
+		} else if out.kind == pairResult && n.Type == "pair<int64,int64>" {
+			event.ResultType = n.Type
+			event.Pair = &out.pair
 		} else if out.kind == sequenceResult && n.Type == "sequence<int64>" {
 			event.ResultType = n.Type
 			event.Length = position(len(out.sequence.values))

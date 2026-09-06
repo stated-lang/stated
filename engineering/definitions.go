@@ -82,8 +82,8 @@ func newDefinitionLibrary(v Vocabulary, p Profile) (*definitionLibrary, error) {
 		if _, exists := l.definitions[d.ID]; exists {
 			return nil, definitionError("definition", d.ID, "duplicate definition identity")
 		}
-		if d.Result != "boolean" && d.Result != "sequence<int64>" && d.Result != "int64" {
-			return nil, definitionError("definition_type", d.ID, "supported results are boolean, int64, and sequence<int64>")
+		if d.Result != "boolean" && d.Result != "sequence<int64>" && d.Result != "int64" && d.Result != "pair<int64,int64>" {
+			return nil, definitionError("definition_type", d.ID, "unsupported definition result type")
 		}
 		c := Context{}
 		for _, f := range d.Participants {
@@ -91,8 +91,12 @@ func newDefinitionLibrary(v Vocabulary, p Profile) (*definitionLibrary, error) {
 				if f.Access != "read_only" {
 					return nil, definitionError("definition_type", d.ID, "sequence formal requires read_only access")
 				}
+			} else if f.Type == "pair<int64,int64>" {
+				if f.Access != "read_only" {
+					return nil, definitionError("definition_type", d.ID, "pair formal requires read_only access")
+				}
 			} else if f.Type != "int64" || (f.Access != "value" && f.Access != "read_only") {
-				return nil, definitionError("definition_type", d.ID, "formal must be a value/read-only int64 or read-only integer sequence")
+				return nil, definitionError("definition_type", d.ID, "formal must be int64, pair<int64,int64>, or sequence<int64> with compatible access")
 			}
 			c.Inputs = append(c.Inputs, Input{ID: f.ID, Forms: f.Forms, Type: f.Type})
 		}
@@ -134,6 +138,11 @@ func newDefinitionLibrary(v Vocabulary, p Profile) (*definitionLibrary, error) {
 				if _, binary := binaryIntegerParticipants(term); binary {
 					if len(d.Participants) != 2 || d.Participants[0].Type != "int64" || d.Participants[1].Type != "int64" || d.Participants[0].Access != "read_only" || d.Participants[1].Access != "read_only" {
 						return nil, definitionError("definition_type", d.ID, "binary integer concept requires two read-only int64 formals and an int64 result")
+					}
+				}
+				if _, state, pairUpdate := accumulationUpdateParticipants(term); pairUpdate && state == "pair<int64,int64>" {
+					if len(d.Participants) != 2 {
+						return nil, definitionError("definition_type", d.ID, "pair update requires two formals and a pair result")
 					}
 				}
 				if _, err := l.bind(x, actuals); err != nil {

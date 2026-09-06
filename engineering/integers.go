@@ -1,14 +1,18 @@
 package engineering
 
-// rawScalar is the deliberately bounded scalar-result grammar used only by
-// scalar definition returns and collection transformations.
+// rawScalar is the deliberately bounded value-result grammar used by ordinary
+// definition returns and integer collection transformations. Its only compound
+// value is pair<int64,int64>.
 type rawScalar struct {
 	origin  Origin
 	ref     *rawRef
+	literal *int64
 	concept *termUse
 	operand *rawScalar
 	left    *rawScalar
 	right   *rawScalar
+	pair    bool
+	project string
 }
 
 func unaryIntegerParticipant(t Term) (string, bool) {
@@ -33,24 +37,43 @@ func unaryIntegerParticipant(t Term) (string, bool) {
 // binaryIntegerParticipants recognizes exactly the bounded accumulation frame.
 // Names are semantic roles, so metadata order cannot alter argument mapping.
 func binaryIntegerParticipants(t Term) (map[string]string, bool) {
+	roles, typ, ok := accumulationUpdateParticipants(t)
+	return roles, ok && typ == "int64"
+}
+
+func accumulationUpdateParticipants(t Term) (map[string]string, string, bool) {
 	if t.Category != "integer_concept" || t.Operation != "produce" || len(t.Participants) != 3 {
-		return nil, false
+		return nil, "", false
 	}
-	want := map[string]string{"accumulated": "int64", "current": "int64", "result": "int64"}
 	seen := map[string]string{}
 	for _, p := range t.Participants {
 		seen[p.Name] = p.Type
 	}
-	for role, typ := range want {
-		if seen[role] != typ {
-			return nil, false
-		}
+	state := seen["accumulated"]
+	if (state != "int64" && state != "pair<int64,int64>") || seen["current"] != "int64" || seen["result"] != state {
+		return nil, "", false
 	}
-	return map[string]string{"accumulated": "accumulated", "current": "current"}, true
+	return map[string]string{"accumulated": "accumulated", "current": "current"}, state, true
 }
 
 func (p *parser) scalarExpression(current bool) *rawScalar {
 	start := p.pos
+	if p.eat("the pair consisting of") {
+		first := p.scalarExpression(current)
+		p.need("and")
+		second := p.scalarExpression(current)
+		return &rawScalar{origin: p.span(start), left: first, right: second, pair: true}
+	}
+	if p.eat("the first component of") {
+		return &rawScalar{origin: p.span(start), operand: p.scalarExpression(current), project: "first"}
+	}
+	if p.eat("the second component of") {
+		return &rawScalar{origin: p.span(start), operand: p.scalarExpression(current), project: "second"}
+	}
+	if p.eat("one") {
+		one := int64(1)
+		return &rawScalar{origin: p.span(start), literal: &one}
+	}
 	if p.eat("the sum of") {
 		left := p.scalarExpression(current)
 		p.need("and")

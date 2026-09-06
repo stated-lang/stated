@@ -94,6 +94,26 @@ func (r *resolver) scalar(ref rawRef) (Reference, error) {
 	return r.input(ref, "int64")
 }
 
+// valueReference resolves the two bounded immutable value types admitted in
+// ordinary definitions and accumulation state. Preparations remain int64-only.
+func (r *resolver) valueReference(ref rawRef) (Reference, error) {
+	if ref.prepared > 0 {
+		return r.preparationReference(ref, "int64")
+	}
+	if len(ref.ids) != 1 {
+		return Reference{}, &Diagnostic{Category: "reference", Message: "expected one value participant", Reference: ref.text, At: ref.origin}
+	}
+	for _, in := range r.context.Inputs {
+		if in.ID == ref.ids[0] {
+			if in.Type != "int64" && in.Type != "pair<int64,int64>" {
+				return Reference{}, &Diagnostic{Category: "type", Message: "expected int64 or pair<int64,int64>, got " + in.Type, Reference: ref.text, At: ref.origin, Candidates: []Candidate{{in.ID, Origin{Kind: "context", Path: "inputs." + in.ID}}}}
+			}
+			return Reference{ID: "input:" + in.ID, Type: in.Type, Origin: ref.origin}, nil
+		}
+	}
+	return Reference{}, &Diagnostic{Category: "reference", Message: "unknown input", Reference: ref.text, At: ref.origin}
+}
+
 func (r *resolver) preparationReference(ref rawRef, want string) (Reference, error) {
 	resolved, candidate, err := r.preparedDeclaration(ref)
 	if err != nil {
@@ -465,7 +485,7 @@ func (r *resolver) resolveSequentialAccumulation(d *rawDocument) error {
 	if err != nil {
 		return err
 	}
-	initial, err := r.scalar(a.initial)
+	initial, err := r.valueReference(a.initial)
 	if err != nil {
 		return err
 	}
@@ -479,11 +499,14 @@ func (r *resolver) resolveSequentialAccumulation(d *rawDocument) error {
 			return &Diagnostic{Category: "term", Message: "accumulation stopping requires strict greater-than", Reference: a.stop.relation.term.Canonical, At: a.stop.relation.origin}
 		}
 	}
-	roles, ok := binaryIntegerParticipants(a.update.term)
-	if !ok || a.update.term.Realization == nil {
-		return &Diagnostic{Category: "type", Message: "accumulation update requires an int64, int64 to int64 concept", At: a.update.origin}
+	roles, stateType, ok := accumulationUpdateParticipants(a.update.term)
+	if !ok || a.update.term.Realization == nil || initial.Type != stateType {
+		return &Diagnostic{Category: "type", Message: "accumulation update must consume and return the initial state type with an int64 current value", At: a.update.origin}
 	}
-	resultType, property := "int64", "accumulate_final"
+	if stateType == "pair<int64,int64>" && (a.prefix || a.stop != nil) {
+		return &Diagnostic{Category: "type", Message: "pair accumulation supports only final results without stopping", At: d.origin}
+	}
+	resultType, property := stateType, "accumulate_final"
 	if a.prefix {
 		resultType, property = "sequence<int64>", "accumulate_prefix"
 	}
@@ -498,8 +521,8 @@ func (r *resolver) resolveSequentialAccumulation(d *rawDocument) error {
 		participants = append(participants, limit)
 	}
 	r.out.Outcome = Outcome{Property: property, Participants: participants, Origins: root.Origins}
-	acc := Binder{ID: r.id("accumulator"), Type: "int64", Origin: a.initial.origin}
-	accRef := Reference{ID: acc.ID, Type: "int64", Origin: a.initial.origin}
+	acc := Binder{ID: r.id("accumulator"), Type: stateType, Origin: a.initial.origin}
+	accRef := Reference{ID: acc.ID, Type: stateType, Origin: a.initial.origin}
 	createAcc := &Node{Kind: "create_accumulator", Type: "unit", Binder: &acc, Target: root.ID, Source: &initial, Origins: root.Origins}
 	tr, current := r.traverse(src, d.origin, nil)
 	if a.stop != nil {
@@ -510,8 +533,8 @@ func (r *resolver) resolveSequentialAccumulation(d *rawDocument) error {
 		return err
 	}
 	update.Origins = append(update.Origins, vo(a.update.term))
-	updated := Binder{ID: r.id("updatedResult"), Type: "int64", Origin: a.update.origin}
-	updatedRef := Reference{ID: updated.ID, Type: "int64", Origin: a.update.origin}
+	updated := Binder{ID: r.id("updatedResult"), Type: stateType, Origin: a.update.origin}
+	updatedRef := Reference{ID: updated.ID, Type: stateType, Origin: a.update.origin}
 	replace := &Node{Kind: "replace_accumulator", Type: "unit", Source: &accRef, Right: &updatedRef, Origins: []Origin{a.update.origin, vo(a.update.term)}}
 	boundUpdate, err := r.consumeResult(update, updated, replace, a.update.origin)
 	if err != nil {
@@ -545,7 +568,11 @@ func (r *resolver) resolveSequentialAccumulation(d *rawDocument) error {
 		if a.stop != nil {
 			tr.Items = append(tr.Items, stopBranch())
 		}
-		ret := &Node{Kind: "return_integer", Type: "int64", Source: &accRef, Origins: root.Origins}
+		returnKind := "return_integer"
+		if stateType == "pair<int64,int64>" {
+			returnKind = "return_pair"
+		}
+		ret := &Node{Kind: returnKind, Type: stateType, Source: &accRef, Origins: root.Origins}
 		root.Items = append(root.Items, tr, ret)
 	}
 	r.out.Body, err = r.bindSequences(r.sequenceBindings, root)
@@ -613,15 +640,16 @@ func (r *resolver) resolveScalarReturn(d *rawDocument) error {
 	if err != nil {
 		return err
 	}
-	root := &Node{Kind: "value_scope", Type: "int64", ID: r.id("scalar"), Rule: &Commitment{"copy_value", d.origin}, Origins: []Origin{d.origin}}
+	root := &Node{Kind: "value_scope", Type: producer.Type, ID: r.id("scalar"), Rule: &Commitment{"copy_value", d.origin}, Origins: []Origin{d.origin}}
 	root.Items = []*Node{producer}
 	r.out.Body = root
 	r.out.Outcome = Outcome{Property: "return_scalar", Origins: []Origin{d.origin}}
 	return r.enclosePreparations(d)
 }
 
-// resolveScalarExpression returns a value-producing node. Nested concepts are
-// ordinary instantiated definitions; result binding is the only local naming.
+// resolveScalarExpression returns an int64- or pair-producing node. Nested
+// concepts are ordinary instantiated definitions; result binding is the only
+// local naming.
 func (r *resolver) resolveScalarExpression(x *rawScalar, current *Reference) (*Node, error) {
 	if x == nil {
 		return nil, &Diagnostic{Category: "syntax", Message: "missing scalar expression", At: Origin{Kind: "source"}}
@@ -636,12 +664,43 @@ func (r *resolver) resolveScalarExpression(x *rawScalar, current *Reference) (*N
 			ref = *current
 			ref.Origin = x.origin
 		} else {
-			ref, err = r.scalar(*x.ref)
+			ref, err = r.valueReference(*x.ref)
 			if err != nil {
 				return nil, err
 			}
 		}
-		return &Node{Kind: "return_integer", Type: "int64", Source: &ref, Origins: []Origin{x.origin}}, nil
+		kind := "return_integer"
+		if ref.Type == "pair<int64,int64>" {
+			kind = "return_pair"
+		}
+		return &Node{Kind: kind, Type: ref.Type, Source: &ref, Origins: []Origin{x.origin}}, nil
+	}
+	if x.literal != nil {
+		return &Node{Kind: "integer_literal", Type: "int64", Integer: x.literal, Origins: []Origin{x.origin}}, nil
+	}
+	if x.pair {
+		first, err := r.resolveScalarExpression(x.left, current)
+		if err != nil {
+			return nil, err
+		}
+		second, err := r.resolveScalarExpression(x.right, current)
+		if err != nil {
+			return nil, err
+		}
+		if first.Type != "int64" || second.Type != "int64" {
+			return nil, &Diagnostic{Category: "type", Message: "pair components must both be int64", At: x.origin}
+		}
+		return &Node{Kind: "construct_pair", Type: "pair<int64,int64>", ID: r.id("pair"), Items: []*Node{first, second}, Origins: []Origin{x.origin}}, nil
+	}
+	if x.project != "" {
+		operand, err := r.resolveScalarExpression(x.operand, current)
+		if err != nil {
+			return nil, err
+		}
+		if operand.Type != "pair<int64,int64>" {
+			return nil, &Diagnostic{Category: "type", Message: "component projection requires pair<int64,int64>", At: x.origin}
+		}
+		return &Node{Kind: x.project + "_component", Type: "int64", ID: r.id(x.project + "Component"), Items: []*Node{operand}, Origins: []Origin{x.origin}}, nil
 	}
 	if x.left != nil || x.right != nil {
 		left, err := r.resolveScalarExpression(x.left, current)
@@ -651,6 +710,9 @@ func (r *resolver) resolveScalarExpression(x *rawScalar, current *Reference) (*N
 		right, err := r.resolveScalarExpression(x.right, current)
 		if err != nil {
 			return nil, err
+		}
+		if left.Type != "int64" || right.Type != "int64" {
+			return nil, &Diagnostic{Category: "type", Message: "checked addition requires int64 operands", At: x.origin}
 		}
 		return &Node{Kind: "checked_add_value", Type: "int64", ID: r.id("checkedAdd"), Items: []*Node{left, right}, Rule: &Commitment{"checked_int64_add", x.origin}, Origins: []Origin{x.origin}}, nil
 	}
@@ -676,10 +738,10 @@ func (r *resolver) resolveScalarExpression(x *rawScalar, current *Reference) (*N
 }
 
 // consumeResult lowers the producer-consumer composition relationship. The
-// producer completes once before a fresh sequence or integer binding is visible.
+// producer completes once before a fresh sequence, integer, or pair binding is visible.
 // Both definitions still go through instantiate and its signature/source checks.
 func (r *resolver) consumeResult(producer *Node, binder Binder, consumer *Node, use Origin) (*Node, error) {
-	if producer.Type != binder.Type || (binder.Type != "sequence<int64>" && binder.Type != "int64") {
+	if producer.Type != binder.Type || (binder.Type != "sequence<int64>" && binder.Type != "int64" && binder.Type != "pair<int64,int64>") {
 		return nil, &Diagnostic{Category: "definition_binding", Message: "returned value cannot satisfy typed result participant", At: use}
 	}
 	return &Node{Kind: "bind_result", Type: consumer.Type, Binder: &binder, Items: []*Node{producer, consumer}, Origins: []Origin{use}}, nil

@@ -399,6 +399,19 @@ func TestCheckpoint19InnerExitDoesNotStopOuterTraversal(t *testing.T) {
 	if exits != 2 || innerReturns != 2 {
 		t.Fatalf("nested exits/returns = %d/%d", exits, innerReturns)
 	}
+	// An existing caller traversal is still not a legal definition-body target.
+	crossBoundary := *out
+	crossBoundary.Body = cloneNodeForTest(t, out.Body)
+	visitNodes(crossBoundary.Body, func(n *Node) {
+		if n.Kind == "exit_traversal" {
+			n.Target = outer.ID
+		}
+	})
+	rejected, err := Execute(&crossBoundary, in, ExecutionOptions{StepBudget: DefaultStepBudget, Trace: true})
+	var diagnostic *Diagnostic
+	if !errors.As(err, &diagnostic) || diagnostic.Category != "execution_unsupported" || rejected.Steps != 0 {
+		t.Fatalf("caller traversal exit target = %v/%d", err, rejected.Steps)
+	}
 }
 
 func TestCheckpoint19StoppingInstancesAreIsolated(t *testing.T) {
