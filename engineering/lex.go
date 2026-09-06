@@ -130,7 +130,7 @@ type rawDocument struct {
 // participant of the bounded sequence transition frame. The optional fixed
 // parameter belongs only to the bounded parameterized pair-state frame.
 type rawRepetition struct {
-	initial           rawRef
+	initial           *rawScalar
 	transition        termUse
 	sequence          *rawRef
 	parameter         *rawRef
@@ -153,7 +153,7 @@ type rawRepetitionGuard struct {
 // update is an ordinary binary integer concept; prefix only selects publication.
 type rawAccumulation struct {
 	source            rawRef
-	initial           rawRef
+	initial           *rawScalar
 	update            termUse
 	stop              *rawAccumulationStop
 	prefix            bool
@@ -625,7 +625,7 @@ func (p *parser) document() (*rawDocument, error) {
 		d.preparations, d.prepBase = local, base
 		return d, p.err
 	} else if p.eat("Iterate from") {
-		d.repetition = &rawRepetition{initial: p.scalarRef()}
+		d.repetition = &rawRepetition{initial: p.scalarExpression(false)}
 		p.need("using")
 		if u := p.stateTransitionTerm(true); u != nil {
 			d.repetition.transition = *u
@@ -689,7 +689,9 @@ func (p *parser) document() (*rawDocument, error) {
 		}
 		p.need(".")
 		d.origin = p.span(start)
-		d.inputs = []rawRef{d.repetition.initial}
+		if d.repetition.initial != nil && d.repetition.initial.ref != nil {
+			d.inputs = []rawRef{*d.repetition.initial.ref}
+		}
 		if d.repetition.sequence != nil {
 			d.inputs = append(d.inputs, *d.repetition.sequence)
 		}
@@ -709,7 +711,7 @@ func (p *parser) document() (*rawDocument, error) {
 		d.accumulation.source = p.sequenceRef(false)
 		p.term("values", d.accumulation.source.expr == nil && d.accumulation.source.prepared == 0)
 		p.need("in encounter order, starting from")
-		d.accumulation.initial = p.scalarRef()
+		d.accumulation.initial = p.scalarExpression(false)
 		p.need(", using")
 		if u := p.binaryIntegerTerm(true); u != nil {
 			d.accumulation.update = *u
@@ -749,7 +751,10 @@ func (p *parser) document() (*rawDocument, error) {
 		}
 		p.need(".")
 		d.origin = p.span(start)
-		d.inputs = []rawRef{d.accumulation.source, d.accumulation.initial}
+		d.inputs = []rawRef{d.accumulation.source}
+		if d.accumulation.initial != nil && d.accumulation.initial.ref != nil {
+			d.inputs = append(d.inputs, *d.accumulation.initial.ref)
+		}
 		if d.accumulation.stop != nil {
 			d.inputs = append(d.inputs, d.accumulation.stop.limit)
 		}

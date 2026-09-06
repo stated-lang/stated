@@ -1,0 +1,6 @@
+{
+  "inputs": [
+    {"id":"input","forms":["the input"],"type":"sequence<int64>"},
+    {"id":"initial","forms":["the initial value"],"type":"int64"}
+  ]
+}

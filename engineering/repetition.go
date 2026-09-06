@@ -5,10 +5,6 @@ package engineering
 // used by sequential accumulation. Only the repeat control relationship is new.
 func (r *resolver) resolveRepetition(d *rawDocument) error {
 	a := d.repetition
-	initial, err := r.valueReference(a.initial)
-	if err != nil {
-		return err
-	}
 	role, stateType, unary := stateTransitionParticipant(a.transition.term)
 	sequenceRole, parameterRole := "", ""
 	if state, source, typ, ok := sequenceStateTransitionParticipants(a.transition.term); ok {
@@ -17,8 +13,12 @@ func (r *resolver) resolveRepetition(d *rawDocument) error {
 	if state, source, parameter, typ, ok := parameterizedSequenceStateTransitionParticipants(a.transition.term); ok {
 		role, stateType, sequenceRole, parameterRole = state, typ, source, parameter
 	}
-	if (!unary && sequenceRole == "") || a.transition.term.Realization == nil || initial.Type != stateType {
+	if (!unary && sequenceRole == "") || a.transition.term.Realization == nil {
 		return &Diagnostic{Category: "type", Message: "iteration transition must consume and return the initial state type", At: a.transition.origin}
+	}
+	initial, initializer, err := r.resolveInitialState(a.initial, stateType, "iteration")
+	if err != nil {
+		return err
 	}
 	if sequenceRole == "" && a.sequence != nil {
 		return &Diagnostic{Category: "type", Message: "state-only iteration transition does not accept a sequence argument", At: a.sequence.origin}
@@ -122,6 +122,14 @@ func (r *resolver) resolveRepetition(d *rawDocument) error {
 	}
 
 	createAcc := &Node{Kind: "create_accumulator", Type: "unit", Binder: &acc, Target: root.ID, Source: &initial, Origins: root.Origins}
+	initialization := createAcc
+	if initializer != nil {
+		initialBinder := Binder{ID: initial.ID, Type: initial.Type, Origin: a.initial.origin}
+		initialization, err = r.consumeResult(initializer, initialBinder, createAcc, a.initial.origin)
+		if err != nil {
+			return err
+		}
+	}
 	repeat := unit("repeat", d.origin)
 	repeat.ID = r.id("iteration")
 	if a.stop != nil {
@@ -163,7 +171,7 @@ func (r *resolver) resolveRepetition(d *rawDocument) error {
 	}
 	repeat.Items = append(repeat.Items, boundUpdate)
 
-	root.Items = []*Node{createAcc}
+	root.Items = []*Node{initialization}
 	if a.prefix {
 		s, createStore := r.create("sequence", d.origin)
 		s.Owner, s.Lifetime = root.ID, Commitment{"private_until_scope_returns", d.origin}

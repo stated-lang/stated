@@ -488,10 +488,6 @@ func (r *resolver) resolveSequentialAccumulation(d *rawDocument) error {
 	if err != nil {
 		return err
 	}
-	initial, err := r.valueReference(a.initial)
-	if err != nil {
-		return err
-	}
 	r.exposeCompletedSequence(a.source, src)
 	var limit Reference
 	if a.stop != nil {
@@ -504,8 +500,12 @@ func (r *resolver) resolveSequentialAccumulation(d *rawDocument) error {
 		}
 	}
 	roles, stateType, ok := accumulationUpdateParticipants(a.update.term)
-	if !ok || a.update.term.Realization == nil || initial.Type != stateType {
+	if !ok || a.update.term.Realization == nil {
 		return &Diagnostic{Category: "type", Message: "accumulation update must consume and return the initial state type with an int64 current value", At: a.update.origin}
+	}
+	initial, initializer, err := r.resolveInitialState(a.initial, stateType, "accumulation")
+	if err != nil {
+		return err
 	}
 	resultType, property := stateType, "accumulate_final"
 	if a.prefix {
@@ -554,6 +554,14 @@ func (r *resolver) resolveSequentialAccumulation(d *rawDocument) error {
 		}
 	}
 	createAcc := &Node{Kind: "create_accumulator", Type: "unit", Binder: &acc, Target: root.ID, Source: &initial, Origins: root.Origins}
+	initialization := createAcc
+	if initializer != nil {
+		initialBinder := Binder{ID: initial.ID, Type: initial.Type, Origin: a.initial.origin}
+		initialization, err = r.consumeResult(initializer, initialBinder, createAcc, a.initial.origin)
+		if err != nil {
+			return err
+		}
+	}
 	tr, current := r.traverse(src, d.origin, nil)
 	if a.stop != nil {
 		tr.ID = r.id("traversal")
@@ -570,7 +578,7 @@ func (r *resolver) resolveSequentialAccumulation(d *rawDocument) error {
 	if err != nil {
 		return err
 	}
-	root.Items = []*Node{createAcc}
+	root.Items = []*Node{initialization}
 	stopBranch := func() (*Node, error) {
 		left := accRef
 		comparison := &Node{Kind: "greater_than", Type: "boolean", Left: &left, Right: &limit, Rule: &Commitment{"exact_int64", vo(a.stop.relation.term)}, Origins: []Origin{a.stop.origin, a.stop.left.origin, vo(a.stop.relation.term)}}
@@ -712,6 +720,35 @@ func (r *resolver) resolveScalarReturn(d *rawDocument) error {
 // local naming.
 func (r *resolver) resolveScalarExpression(x *rawScalar, current *Reference) (*Node, error) {
 	return r.resolveScalarExpressionWithState(x, current, nil)
+}
+
+// resolveInitialState shares the ordinary scalar-expression grammar while
+// preserving the historical direct-reference graph. Computed values receive a
+// fresh result binding that the caller places immediately around accumulator
+// creation; unchanged references need no producer or binding node.
+func (r *resolver) resolveInitialState(x *rawScalar, want, construct string) (Reference, *Node, error) {
+	if x == nil {
+		return Reference{}, nil, &Diagnostic{Category: "syntax", Message: "missing " + construct + " initializer expression", At: Origin{Kind: "source"}}
+	}
+	if x.ref != nil && !x.ref.occurrence {
+		ref, err := r.valueReference(*x.ref)
+		if err != nil {
+			return Reference{}, nil, err
+		}
+		if ref.Type != want {
+			return Reference{}, nil, &Diagnostic{Category: "type", Message: construct + " initializer must return " + want, At: x.origin}
+		}
+		return ref, nil, nil
+	}
+	producer, err := r.resolveScalarExpression(x, nil)
+	if err != nil {
+		return Reference{}, nil, err
+	}
+	if producer.Type != want {
+		return Reference{}, nil, &Diagnostic{Category: "type", Message: construct + " initializer must return " + want, At: x.origin}
+	}
+	ref := Reference{ID: r.id("initializerResult"), Type: want, Origin: x.origin}
+	return ref, producer, nil
 }
 
 // resolveObservation is the shared typed boundary for accumulation and

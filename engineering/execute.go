@@ -80,11 +80,12 @@ func (x Execution) MarshalJSON() ([]byte, error) {
 }
 
 type TraceOperand struct {
-	Reference        string `json:"reference"`
-	Value            int64  `json:"value"`
-	Source           string `json:"source,omitempty"`
-	SourceActivation uint64 `json:"source_activation,omitempty"`
-	Position         *int   `json:"position,omitempty"`
+	Reference           string `json:"reference"`
+	ReferenceActivation uint64 `json:"reference_activation,omitempty"`
+	Value               int64  `json:"value"`
+	Source              string `json:"source,omitempty"`
+	SourceActivation    uint64 `json:"source_activation,omitempty"`
+	Position            *int   `json:"position,omitempty"`
 }
 type TraceEvent struct {
 	Prior            *int64        `json:"prior,omitempty"`
@@ -219,6 +220,14 @@ func (a *activation) lookup(id string) (cell, bool) {
 		}
 	}
 	return cell{}, false
+}
+func (a *activation) referenceActivation(id string) uint64 {
+	for f := a; f != nil; f = f.parent {
+		if _, ok := f.values[id]; ok {
+			return f.id
+		}
+	}
+	return 0
 }
 func (a *activation) target(id string) *activation {
 	for f := a; f != nil; f = f.parent {
@@ -549,7 +558,7 @@ func (e *evaluator) scalar(ref *Reference, env *activation, n *Node) (TraceOpera
 	if !ok || !v.scalar {
 		return TraceOperand{}, e.fail("execution_state", "unbound integer reference: "+ref.ID, n)
 	}
-	operand := TraceOperand{Reference: ref.ID, Value: v.integer, Position: v.position, Source: v.scalarSource, SourceActivation: v.scalarActivation}
+	operand := TraceOperand{Reference: ref.ID, ReferenceActivation: env.referenceActivation(ref.ID), Value: v.integer, Position: v.position, Source: v.scalarSource, SourceActivation: v.scalarActivation}
 	if operand.Source == "" {
 		operand.Source = ref.ID
 	}

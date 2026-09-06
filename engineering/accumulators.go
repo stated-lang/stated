@@ -98,6 +98,7 @@ func (e *evaluator) evalScalar(n *Node, env *activation, id uint64) (flow, error
 		}
 		value := int64(0)
 		pair := Pair{}
+		var initial TraceOperand
 		if n.Integer != nil {
 			value = *n.Integer
 		} else if n.Binder.Type == "int64" {
@@ -106,17 +107,24 @@ func (e *evaluator) evalScalar(n *Node, env *activation, id uint64) (flow, error
 				return flow{}, err
 			}
 			value = operand.Value
+			initial = operand
 		} else {
 			var err error
-			pair, _, _, err = e.pair(n.Source, env, n)
+			var source string
+			var activation uint64
+			pair, source, activation, err = e.pair(n.Source, env, n)
 			if err != nil {
 				return flow{}, err
 			}
+			initial = TraceOperand{Reference: n.Source.ID, ReferenceActivation: env.referenceActivation(n.Source.ID), Source: source, SourceActivation: activation}
 		}
 		accumulator := &runtimeAccumulator{id: n.Binder.ID, activation: id, typ: n.Binder.Type, value: value, pair: pair, declaration: n}
 		owner.values[accumulator.id] = cell{scalar: n.Binder.Type == "int64", pairValue: n.Binder.Type == "pair<int64,int64>", accumulator: accumulator}
 		owner.accumulators = append(owner.accumulators, accumulator)
 		event := TraceEvent{Kind: "accumulator_initialize", Source: accumulator.id, SourceActivation: id, Target: n.Target, TargetActivation: owner.id}
+		if n.Source != nil {
+			event.Left = &initial
+		}
 		if accumulator.typ == "int64" {
 			event.Value = intValue(accumulator.value)
 		} else {
@@ -138,13 +146,13 @@ func (e *evaluator) evalScalar(n *Node, env *activation, id uint64) (flow, error
 			prior.accumulator.value = updated.Value
 			e.emit(n, id, TraceEvent{Kind: "accumulator_replace", Source: prior.accumulator.id, SourceActivation: prior.accumulator.activation, Prior: intValue(old), Value: intValue(updated.Value)})
 		} else {
-			updated, updatedSource, updatedActivation, err := e.pair(n.Right, env, n)
+			updated, _, _, err := e.pair(n.Right, env, n)
 			if err != nil {
 				return flow{}, err
 			}
 			old := prior.accumulator.pair
 			prior.accumulator.pair = updated
-			e.emit(n, id, TraceEvent{Kind: "accumulator_replace", Source: prior.accumulator.id, SourceActivation: prior.accumulator.activation, Target: updatedSource, TargetActivation: updatedActivation, PriorPair: pairPointer(old), Pair: pairPointer(updated)})
+			e.emit(n, id, TraceEvent{Kind: "accumulator_replace", Source: prior.accumulator.id, SourceActivation: prior.accumulator.activation, Target: n.Right.ID, TargetActivation: env.referenceActivation(n.Right.ID), PriorPair: pairPointer(old), Pair: pairPointer(updated)})
 		}
 		return flow{}, nil
 	case "integer_literal":
@@ -284,7 +292,7 @@ func (e *evaluator) evalScalar(n *Node, env *activation, id uint64) (flow, error
 		}
 		index := int(attempted)
 		value := source.values[index]
-		operand := TraceOperand{Reference: positionResult.scalarReference, Value: attempted, Source: positionResult.scalarSource, SourceActivation: positionResult.scalarActivation, Position: positionResult.scalarPosition}
+		operand := TraceOperand{Reference: positionResult.scalarReference, ReferenceActivation: env.referenceActivation(positionResult.scalarReference), Value: attempted, Source: positionResult.scalarSource, SourceActivation: positionResult.scalarActivation, Position: positionResult.scalarPosition}
 		e.emit(n, id, TraceEvent{Kind: "indexed_read", Source: source.id, SourceActivation: source.activation, Position: position(index), Length: position(len(source.values)), Value: intValue(value), Left: &operand, ResultType: "int64"})
 		return flow{kind: integerResult, integer: value, scalarReference: n.ID, scalarSource: n.ID, scalarActivation: id}, nil
 	case "checked_add_store":
