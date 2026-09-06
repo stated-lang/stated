@@ -6,8 +6,8 @@ This index separates current entry points, historical checkpoint records, and de
 
 - [README](../README.md) — project overview, commands, and public entry points.
 - [Checkpoint 1 language specification](checkpoints/checkpoint-1/SPEC.md) — grammar and behavior of the original expression language.
-- [Latest checkpoint](checkpoints/checkpoint-34/CHECKPOINT-34.md) — explicit FIFO/LIFO worklist processing.
-- [Latest execution evidence](checkpoints/checkpoint-34/EXECUTION.md) — checkpoint 34 runtime and verification coverage.
+- [Latest checkpoint](checkpoints/checkpoint-35/CHECKPOINT-35.md) — authored worklist admission with explicit discovery state.
+- [Latest execution evidence](checkpoints/checkpoint-35/EXECUTION.md) — checkpoint 35 runtime and verification coverage.
 
 ## Checkpoint history
 
@@ -48,6 +48,7 @@ This index separates current entry points, historical checkpoint records, and de
 | 32 | [Checkpoint 32](checkpoints/checkpoint-32/CHECKPOINT-32.md) | [Execution](checkpoints/checkpoint-32/EXECUTION.md) |
 | 33 | [Checkpoint 33](checkpoints/checkpoint-33/CHECKPOINT-33.md) | [Execution](checkpoints/checkpoint-33/EXECUTION.md) |
 | 34 | [Checkpoint 34](checkpoints/checkpoint-34/CHECKPOINT-34.md) | [Execution](checkpoints/checkpoint-34/EXECUTION.md) |
+| 35 | [Checkpoint 35](checkpoints/checkpoint-35/CHECKPOINT-35.md) | [Execution](checkpoints/checkpoint-35/EXECUTION.md) |
 
 ## Proposals and reviews
 

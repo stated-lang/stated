@@ -1,0 +1,1 @@
+Process the seed values using a first-in, first-out worklist. Admit a value only when it is absent from the discovered values, using linear search. After removing each value, append it to a fresh result sequence. Add the values above that value in the reference sequence to the worklist in encounter order. Continue until the worklist is empty.

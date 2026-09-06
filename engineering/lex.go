@@ -132,6 +132,7 @@ type rawWorklist struct {
 	seeds, expansionSource rawRef
 	policy                 string
 	expansion              termUse
+	admission              *rawTest
 	origin                 Origin
 }
 
@@ -639,7 +640,65 @@ func (p *parser) document() (*rawDocument, error) {
 		default:
 			p.fail("policy", "missing or unsupported worklist removal policy", p.tokens[p.pos].text, p.at())
 		}
-		p.need("worklist. After removing each value, append it to a fresh result sequence. Add")
+		p.need("worklist.")
+		if p.eat("Admit a value only when it is absent from the") {
+			storeStart := p.pos
+			if !p.eat("discovered values") {
+				p.fail("reference", "admission must reference the discovered values owned by this worklist scope", p.tokens[storeStart].text, p.at())
+			}
+			p.need(", using")
+			lookupStart := p.pos
+			type match struct {
+				term Term
+				end  int
+			}
+			var lookups []match
+			for _, term := range p.v.Terms {
+				if term.Category != "lookup" {
+					continue
+				}
+				for _, form := range term.Forms {
+					p.pos = lookupStart
+					if p.eat(form) {
+						lookups = append(lookups, match{term, p.pos})
+					}
+				}
+			}
+			p.pos = lookupStart
+			if len(lookups) != 1 {
+				diagnostic := &Diagnostic{Category: "reference", Message: "admission needs exactly one declared membership strategy", Reference: p.tokens[p.pos].text, At: p.at()}
+				for _, candidate := range lookups {
+					diagnostic.Candidates = append(diagnostic.Candidates, Candidate{candidate.term.ID, vo(candidate.term)})
+				}
+				if p.err == nil {
+					p.err = diagnostic
+				}
+			} else {
+				p.pos = lookups[0].end
+				if lookups[0].term.Operation != "linear" {
+					p.fail("policy", "unsupported worklist admission membership strategy", lookups[0].term.Canonical, p.span(lookupStart))
+				}
+				membership := Term{}
+				for _, term := range p.v.Terms {
+					if term.Category == "membership_relation" && term.Operation == "membership" {
+						if membership.ID != "" {
+							p.fail("reference", "admission needs exactly one declared membership relation", term.Canonical, p.span(storeStart))
+							break
+						}
+						membership = term
+					}
+				}
+				if membership.ID == "" {
+					p.fail("reference", "admission needs a declared membership relation", "discovered values", p.span(storeStart))
+				} else {
+					w.admission = &rawTest{kind: "membership", origin: p.span(storeStart), term: membership, ref: rawRef{text: "the discovered values", origin: p.span(storeStart), storeKind: "sequence", scope: "worklist"}, lookup: &termUse{lookups[0].term, p.span(lookupStart)}}
+				}
+			}
+			p.need(". Record each admitted value before adding it to the worklist.")
+		} else if p.matches("Admit") || p.matches("Record") {
+			p.fail("syntax", "incomplete worklist admission and recording clauses", p.tokens[p.pos].text, p.at())
+		}
+		p.need("After removing each value, append it to a fresh result sequence. Add")
 		expansionStart := p.pos
 		type match struct {
 			term Term

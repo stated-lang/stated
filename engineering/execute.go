@@ -115,6 +115,7 @@ type TraceEvent struct {
 	Policy           string         `json:"policy,omitempty"`
 	Occurrence       uint64         `json:"occurrence,omitempty"`
 	Pending          *[]int64       `json:"pending,omitempty"`
+	Contents         *[]int64       `json:"contents,omitempty"`
 	Bindings         []TraceBinding `json:"bindings,omitempty"`
 }
 
@@ -238,6 +239,8 @@ type cell struct {
 	position         *int
 	occurrence       uint64
 	worklist         *runtimeWorklist
+	boolean          bool
+	booleanValue     bool
 }
 type activation struct {
 	parent       *activation
@@ -340,6 +343,16 @@ func (e *evaluator) emit(n *Node, act uint64, event TraceEvent) {
 		event.SemanticID = n.Store.ID
 	}
 	e.execution.Trace = append(e.execution.Trace, event)
+}
+
+// emitWorklist is deliberately responsible for snapshot construction. Calling
+// emit with an already-built snapshot would allocate even when tracing is off.
+func (e *evaluator) emitWorklist(n *Node, act uint64, event TraceEvent, work *runtimeWorklist) {
+	if !e.options.Trace {
+		return
+	}
+	event.Pending = pendingSnapshot(work)
+	e.emit(n, act, event)
 }
 func boolValue(v bool) *bool   { return &v }
 func intValue(v int64) *int64  { return &v }
@@ -491,8 +504,12 @@ func (e *evaluator) preflight(n *Node, path string) error {
 			return unsupported("unsupported value return")
 		}
 	case "bind_result":
-		if n.Binder == nil || len(n.Items) != 2 || (n.Binder.Type != "sequence<int64>" && n.Binder.Type != "int64" && n.Binder.Type != "pair<int64,int64>") || n.Items[0].Type != n.Binder.Type || n.Items[1].Type != n.Type {
+		if n.Binder == nil || len(n.Items) != 2 || (n.Binder.Type != "sequence<int64>" && n.Binder.Type != "int64" && n.Binder.Type != "boolean" && n.Binder.Type != "pair<int64,int64>") || n.Items[0].Type != n.Binder.Type || n.Items[1].Type != n.Type {
 			return unsupported("incompatible result binding")
+		}
+	case "boolean_value":
+		if n.Type != "boolean" || n.Source == nil || n.Source.Type != "boolean" {
+			return unsupported("invalid boolean reference")
 		}
 	case "search":
 		if n.ID == "" || n.Exhaustion == nil {
@@ -550,7 +567,7 @@ func (e *evaluator) preflight(n *Node, path string) error {
 			return unsupported("invalid worklist removal")
 		}
 	case "insert":
-		if n.Source == nil || n.Left == nil || n.Rule == nil || n.Rule.Value != "synchronous_before_advance" {
+		if n.Source == nil || n.Left == nil || n.Rule == nil || (n.Rule.Value != "synchronous_before_advance" && n.Rule.Value != "record_discovered_before_enqueue") {
 			return unsupported("unsupported insertion")
 		}
 	case "equality", "greater_than":
@@ -587,7 +604,7 @@ func (e *evaluator) preflight(n *Node, path string) error {
 			return unsupported("definition instance requires one resolved body")
 		}
 	case "membership":
-		if n.ID == "" || n.Implementation == nil || n.Implementation.Kind != "composed" || len(n.Items) != 1 {
+		if n.ID == "" || n.Type != "boolean" || n.Source == nil || n.Source.Type != "sequence<int64>" || n.Left == nil || n.Left.Type != "int64" || n.Lookup == nil || n.Lookup.Value != "linear" || n.Implementation == nil || n.Implementation.Kind != "composed" || len(n.Items) != 1 || n.Items[0].Type != "boolean" {
 			return unsupported("membership requires a composed body")
 		}
 	default:
@@ -633,6 +650,23 @@ func (e *evaluator) scalar(ref *Reference, env *activation, n *Node) (TraceOpera
 	}
 	return operand, nil
 }
+
+// scalarInteger reads the semantic value without collecting trace provenance.
+// Worklist enqueue uses this on trace-off runs so instrumentation does not add
+// activation lookups or retain a TraceOperand in each pending occurrence.
+func (e *evaluator) scalarInteger(ref *Reference, env *activation, n *Node) (int64, error) {
+	if ref == nil {
+		return 0, e.fail("execution_state", "missing scalar reference", n)
+	}
+	v, ok := env.lookup(ref.ID)
+	if !ok || !v.scalar {
+		return 0, e.fail("execution_state", "unbound integer reference: "+ref.ID, n)
+	}
+	if v.accumulator != nil {
+		return v.accumulator.value, nil
+	}
+	return v.integer, nil
+}
 func (e *evaluator) pair(ref *Reference, env *activation, n *Node) (Pair, string, uint64, error) {
 	if ref == nil {
 		return Pair{}, "", 0, e.fail("execution_state", "missing pair reference", n)
@@ -675,7 +709,17 @@ func (e *evaluator) evaluateItems(items []*Node, env *activation) (flow, error) 
 }
 func (e *evaluator) scoped(n *Node, parent *activation, id uint64, composed bool) (out flow, err error) {
 	frame := &activation{parent: parent, values: map[string]cell{}, scope: n.ID, id: id}
-	e.emit(n, id, TraceEvent{Kind: "search_enter"})
+	entered := TraceEvent{Kind: "search_enter"}
+	if composed && e.options.Trace {
+		entered.Source = n.Source.ID
+		if store, sourceErr := e.source(n.Source, parent, n); sourceErr == nil {
+			entered.SourceActivation = store.activation
+		}
+		if candidate, candidateErr := e.scalar(n.Left, parent, n); candidateErr == nil {
+			entered.Left = &candidate
+		}
+	}
+	e.emit(n, id, entered)
 	defer func() {
 		e.release(frame, n)
 		event := TraceEvent{Kind: "search_complete"}
@@ -684,6 +728,15 @@ func (e *evaluator) scoped(n *Node, parent *activation, id uint64, composed bool
 		} else if out.kind == booleanResult {
 			event.Result = boolValue(out.value)
 			event.Reason = "return"
+			if composed && e.options.Trace {
+				event.Source = n.Source.ID
+				if store, sourceErr := e.source(n.Source, parent, n); sourceErr == nil {
+					event.SourceActivation = store.activation
+				}
+				if candidate, candidateErr := e.scalar(n.Left, parent, n); candidateErr == nil {
+					event.Left = &candidate
+				}
+			}
 		} else {
 			event.Reason = "propagated_stop"
 		}
@@ -699,7 +752,7 @@ func (e *evaluator) scoped(n *Node, parent *activation, id uint64, composed bool
 	}
 	if out.kind == targetedStop {
 		if out.target == frame {
-			return flow{kind: booleanResult, value: out.value}, nil
+			return flow{kind: booleanResult, value: out.value, scalarSource: n.ID, scalarActivation: id}, nil
 		}
 		return out, nil
 	}
@@ -707,6 +760,7 @@ func (e *evaluator) scoped(n *Node, parent *activation, id uint64, composed bool
 		if out.kind != booleanResult {
 			return flow{}, e.fail("execution_state", "composed membership body must return boolean", n)
 		}
+		out.scalarSource, out.scalarActivation = n.ID, id
 		return out, nil
 	}
 	if out.kind != continuation {
@@ -786,6 +840,14 @@ func (e *evaluator) eval(n *Node, env *activation) (flow, error) {
 			e.emit(n, id, TraceEvent{Kind: "result_bind", Source: out.scalarSource, SourceActivation: out.scalarActivation, ResultType: n.Binder.Type, Pair: &out.pair})
 			return e.eval(n.Items[1], frame)
 		}
+		if n.Binder.Type == "boolean" {
+			if out.kind != booleanResult {
+				return flow{}, e.fail("execution_state", "binding requires boolean result", n)
+			}
+			frame := &activation{parent: env, values: map[string]cell{n.Binder.ID: {boolean: out.value, booleanValue: true}}, id: id}
+			e.emit(n, id, TraceEvent{Kind: "result_bind", Source: n.Items[0].ID, SourceActivation: out.scalarActivation, ResultType: "boolean", Result: boolValue(out.value)})
+			return e.eval(n.Items[1], frame)
+		}
 		if out.kind != sequenceResult {
 			return flow{}, e.fail("execution_state", "binding requires sequence result", n)
 		}
@@ -799,21 +861,23 @@ func (e *evaluator) eval(n *Node, env *activation) (flow, error) {
 	case "sequence":
 		return e.evaluateItems(n.Items, env)
 	case "definition_instance":
-		entered := TraceEvent{Kind: "definition_enter", Definition: n.Instance.Definition}
-		for _, binding := range n.Instance.Bindings {
-			trace := TraceBinding{Formal: binding.Formal, Actual: binding.Actual.ID, ActualActivation: env.referenceActivation(binding.Actual.ID), Type: binding.Actual.Type}
-			if binding.Actual.Type == "int64" {
-				if operand, err := e.scalar(&binding.Actual, env, n); err == nil {
-					trace.Value, trace.Source, trace.SourceActivation, trace.Occurrence = intValue(operand.Value), operand.Source, operand.SourceActivation, operand.Occurrence
+		if e.options.Trace {
+			entered := TraceEvent{Kind: "definition_enter", Definition: n.Instance.Definition}
+			for _, binding := range n.Instance.Bindings {
+				trace := TraceBinding{Formal: binding.Formal, Actual: binding.Actual.ID, ActualActivation: env.referenceActivation(binding.Actual.ID), Type: binding.Actual.Type}
+				if binding.Actual.Type == "int64" {
+					if operand, err := e.scalar(&binding.Actual, env, n); err == nil {
+						trace.Value, trace.Source, trace.SourceActivation, trace.Occurrence = intValue(operand.Value), operand.Source, operand.SourceActivation, operand.Occurrence
+					}
+				} else if binding.Actual.Type == "sequence<int64>" {
+					if source, err := e.source(&binding.Actual, env, n); err == nil {
+						trace.Source, trace.SourceActivation = source.id, source.activation
+					}
 				}
-			} else if binding.Actual.Type == "sequence<int64>" {
-				if source, err := e.source(&binding.Actual, env, n); err == nil {
-					trace.Source, trace.SourceActivation = source.id, source.activation
-				}
+				entered.Bindings = append(entered.Bindings, trace)
 			}
-			entered.Bindings = append(entered.Bindings, trace)
+			e.emit(n, id, entered)
 		}
-		e.emit(n, id, entered)
 		frame := &activation{parent: env, values: map[string]cell{}, id: id}
 		out, err := e.eval(n.Items[0], frame)
 		event := TraceEvent{Kind: "definition_return", Definition: n.Instance.Definition}
@@ -926,7 +990,9 @@ func (e *evaluator) eval(n *Node, env *activation) (flow, error) {
 		work := &runtimeWorklist{id: n.Worklist.ID, activation: id, policy: n.Worklist.Policy, declaration: n}
 		owner.values[work.id] = cell{worklist: work}
 		owner.worklists = append(owner.worklists, work)
-		e.emit(n, id, TraceEvent{Kind: "worklist_create", Source: work.id, SourceActivation: id, Target: owner.scope, TargetActivation: owner.id, Policy: work.policy, Pending: pendingSnapshot(work)})
+		if e.options.Trace {
+			e.emitWorklist(n, id, TraceEvent{Kind: "worklist_create", Source: work.id, SourceActivation: id, Target: owner.scope, TargetActivation: owner.id, Policy: work.policy}, work)
+		}
 		return flow{}, nil
 	case "worklist_insert":
 		cell, ok := env.lookup(n.Source.ID)
@@ -937,14 +1003,27 @@ func (e *evaluator) eval(n *Node, env *activation) (flow, error) {
 		if work.policy != n.Policy {
 			return flow{}, e.fail("execution_state", "worklist insertion policy mismatch", n)
 		}
-		value, err := e.scalar(n.Left, env, n)
-		if err != nil {
-			return flow{}, err
+		var scalar int64
+		var provenance TraceOperand
+		if e.options.Trace {
+			value, err := e.scalar(n.Left, env, n)
+			if err != nil {
+				return flow{}, err
+			}
+			scalar, provenance = value.Value, value
+		} else {
+			value, err := e.scalarInteger(n.Left, env, n)
+			if err != nil {
+				return flow{}, err
+			}
+			scalar = value
 		}
 		work.next++
-		occurrence := pendingOccurrence{id: work.next, value: value.Value, source: value}
+		occurrence := pendingOccurrence{id: work.next, value: scalar, source: provenance}
 		work.pending = append(work.pending, occurrence)
-		e.emit(n, id, TraceEvent{Kind: "worklist_insert", Source: work.id, SourceActivation: work.activation, Policy: work.policy, Occurrence: occurrence.id, Value: intValue(value.Value), Left: &value, Pending: pendingSnapshot(work)})
+		if e.options.Trace {
+			e.emitWorklist(n, id, TraceEvent{Kind: "worklist_insert", Source: work.id, SourceActivation: work.activation, Policy: work.policy, Occurrence: occurrence.id, Value: intValue(scalar), Left: &provenance}, work)
+		}
 		return flow{}, nil
 	case "worklist_empty":
 		cell, ok := env.lookup(n.Source.ID)
@@ -956,7 +1035,9 @@ func (e *evaluator) eval(n *Node, env *activation) (flow, error) {
 			return flow{}, e.fail("execution_state", "worklist observation policy mismatch", n)
 		}
 		empty := work.head >= len(work.pending)
-		e.emit(n, id, TraceEvent{Kind: "worklist_empty", Source: work.id, SourceActivation: work.activation, Policy: work.policy, Result: boolValue(empty), Pending: pendingSnapshot(work)})
+		if e.options.Trace {
+			e.emitWorklist(n, id, TraceEvent{Kind: "worklist_empty", Source: work.id, SourceActivation: work.activation, Policy: work.policy, Result: boolValue(empty)}, work)
+		}
 		return flow{kind: booleanResult, value: empty}, nil
 	case "worklist_remove":
 		cell, ok := env.lookup(n.Source.ID)
@@ -980,8 +1061,17 @@ func (e *evaluator) eval(n *Node, env *activation) (flow, error) {
 		} else {
 			work.pending = work.pending[:index]
 		}
-		e.emit(n, id, TraceEvent{Kind: "worklist_remove", Source: work.id, SourceActivation: work.activation, Policy: work.policy, Occurrence: removed.id, Value: intValue(removed.value), Left: &removed.source, Pending: pendingSnapshot(work)})
+		if e.options.Trace {
+			e.emitWorklist(n, id, TraceEvent{Kind: "worklist_remove", Source: work.id, SourceActivation: work.activation, Policy: work.policy, Occurrence: removed.id, Value: intValue(removed.value), Left: &removed.source}, work)
+		}
 		return flow{kind: integerResult, integer: removed.value, scalarReference: n.ID, scalarSource: work.id, scalarActivation: work.activation, scalarOccurrence: removed.id}, nil
+	case "boolean_value":
+		value, ok := env.lookup(n.Source.ID)
+		if !ok || !value.booleanValue {
+			return flow{}, e.fail("execution_state", "unbound boolean reference: "+n.Source.ID, n)
+		}
+		e.emit(n, id, TraceEvent{Kind: "boolean_value", Source: n.Source.ID, SourceActivation: env.referenceActivation(n.Source.ID), Result: boolValue(value.boolean)})
+		return flow{kind: booleanResult, value: value.boolean}, nil
 	case "insert":
 		store, err := e.source(n.Source, env, n)
 		if err != nil {
@@ -996,7 +1086,12 @@ func (e *evaluator) eval(n *Node, env *activation) (flow, error) {
 		}
 		at := len(store.values)
 		store.values = append(store.values, value.Value)
-		e.emit(n, id, TraceEvent{Kind: "insert", Source: store.id, SourceActivation: store.activation, Position: position(at), Value: intValue(value.Value), Left: &value})
+		event := TraceEvent{Kind: "insert", Source: store.id, SourceActivation: store.activation, Position: position(at), Value: intValue(value.Value), Left: &value}
+		if e.options.Trace && n.Rule.Value == "record_discovered_before_enqueue" {
+			values := append([]int64(nil), store.values...)
+			event.Contents = &values
+		}
+		e.emit(n, id, event)
 		return flow{}, nil
 	case "equality", "greater_than":
 		left, err := e.scalar(n.Left, env, n)
@@ -1101,7 +1196,12 @@ func pendingValues(work *runtimeWorklist) []int64 {
 	return values
 }
 
+var pendingSnapshotObserved func()
+
 func pendingSnapshot(work *runtimeWorklist) *[]int64 {
+	if pendingSnapshotObserved != nil {
+		pendingSnapshotObserved()
+	}
 	values := pendingValues(work)
 	return &values
 }

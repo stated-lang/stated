@@ -1007,10 +1007,10 @@ func (r *resolver) resolveScalarExpressionWithState(x *rawScalar, current, state
 }
 
 // consumeResult lowers the producer-consumer composition relationship. The
-// producer completes once before a fresh sequence, integer, or pair binding is visible.
+// producer completes once before a fresh sequence, scalar, boolean, or pair binding is visible.
 // Both definitions still go through instantiate and its signature/source checks.
 func (r *resolver) consumeResult(producer *Node, binder Binder, consumer *Node, use Origin) (*Node, error) {
-	if producer.Type != binder.Type || (binder.Type != "sequence<int64>" && binder.Type != "int64" && binder.Type != "pair<int64,int64>") {
+	if producer.Type != binder.Type || (binder.Type != "sequence<int64>" && binder.Type != "int64" && binder.Type != "boolean" && binder.Type != "pair<int64,int64>") {
 		return nil, &Diagnostic{Category: "definition_binding", Message: "returned value cannot satisfy typed result participant", At: use}
 	}
 	return &Node{Kind: "bind_result", Type: consumer.Type, Binder: &binder, Items: []*Node{producer, consumer}, Origins: []Origin{use}}, nil
