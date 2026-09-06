@@ -162,29 +162,33 @@ func (r *resolver) participant(raw rawRef, want string) (Reference, error) {
 	x := raw.expr
 	if x.concept == nil {
 		candidates := []Reference{}
+		declarations := []Candidate{}
 		if raw.prepared > 0 {
-			prepared, err := r.preparationReference(raw, want)
+			prepared, declaration, err := r.preparedDeclaration(raw)
 			if err != nil {
 				return Reference{}, err
 			}
 			candidates = append(candidates, prepared)
+			declarations = append(declarations, declaration)
 		}
 		for _, visible := range r.visibleSequences {
 			for _, term := range x.referenceTerms {
 				if visible.term == term {
 					candidates = append(candidates, visible.ref)
+					declarations = append(declarations, Candidate{visible.ref.ID, visible.ref.Origin})
 					break
 				}
 			}
 		}
 		if len(candidates) != 1 {
 			d := &Diagnostic{Category: "reference", Message: "result reference requires exactly one visible result admitted by its concept", Reference: raw.text, At: raw.origin}
-			for _, candidate := range candidates {
-				d.Candidates = append(d.Candidates, Candidate{candidate.ID, candidate.Origin})
-			}
+			d.Candidates = append(d.Candidates, declarations...)
 			return Reference{}, d
 		}
 		ref := candidates[0]
+		if ref.Type != want {
+			return Reference{}, &Diagnostic{Category: "type", Message: "selected " + ref.Type + " result cannot supply " + want, Reference: raw.text, At: raw.origin, Candidates: declarations}
+		}
 		ref.Via = append(append([]Origin{}, ref.Via...), ref.Origin)
 		ref.Origin = raw.origin
 		return ref, nil

@@ -49,19 +49,28 @@ func TestConditionalCompleteComputations(t *testing.T) {
 			t.Fatalf("integer %d/%d: %v %#v", tc.threshold, tc.cutoff, err, x.Integer)
 		}
 		comparisons, updates := 0, 0
+		var contributions []int64
 		for _, e := range x.Trace {
 			if e.Kind == "greater_than" {
 				comparisons++
 			}
 			if e.Kind == "accumulator_update" {
 				updates++
-				if e.Contribution == nil || tc.counting != (*e.Contribution == 1) {
-					t.Fatalf("wrong selected strategy: %#v", e)
+				if e.Contribution == nil {
+					t.Fatalf("missing contribution: %#v", e)
 				}
+				contributions = append(contributions, *e.Contribution)
 			}
 		}
 		if comparisons != 1 || updates != 3 {
 			t.Fatalf("guard/updates %d/%d", comparisons, updates)
+		}
+		wantContributions := []int64{4, 7, 4}
+		if tc.counting {
+			wantContributions = []int64{1, 1, 1}
+		}
+		if !reflect.DeepEqual(contributions, wantContributions) {
+			t.Fatalf("contributions %v want %v", contributions, wantContributions)
 		}
 	}
 
@@ -76,8 +85,12 @@ func TestConditionalCompleteComputations(t *testing.T) {
 			t.Fatalf("sequence: %v %#v", err, x.Collection)
 		}
 		got := selectedDefinitionOrder(x, "stable-integer-collection")
-		if tc.distinct != (len(got) == 1) {
-			t.Fatalf("distinct activation %v", got)
+		wantDistinct := 0
+		if tc.distinct {
+			wantDistinct = 1
+		}
+		if len(got) != wantDistinct {
+			t.Fatalf("distinct activations %d want %d: %v", len(got), wantDistinct, got)
 		}
 		if tc.distinct {
 			(*x.Collection)[0] = 100

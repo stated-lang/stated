@@ -92,16 +92,27 @@ func (r *resolver) scalar(ref rawRef) (Reference, error) {
 }
 
 func (r *resolver) preparationReference(ref rawRef, want string) (Reference, error) {
-	if ref.prepared <= 0 || ref.prepared > len(r.prepared) {
-		return Reference{}, &Diagnostic{Category: "scope", Message: "prepared result is not visible", Reference: ref.text, At: ref.origin}
+	resolved, candidate, err := r.preparedDeclaration(ref)
+	if err != nil {
+		return Reference{}, err
 	}
-	resolved := r.prepared[ref.prepared-1].reference
 	if resolved.Type != want {
 		return Reference{}, &Diagnostic{Category: "type", Message: "prepared " + resolved.Type + " result cannot supply " + want, Reference: ref.text, At: ref.origin,
-			Candidates: []Candidate{{ID: r.prepared[ref.prepared-1].diagnosticID, Declaration: r.prepared[ref.prepared-1].binder.Origin}}}
+			Candidates: []Candidate{candidate}}
 	}
 	resolved.Origin = ref.origin
 	return resolved, nil
+}
+
+// preparedDeclaration discovers a visible declaration without filtering it by
+// the consumer's requested type. Candidate cardinality is decided before type
+// compatibility wherever prepared and completed results share a phrase.
+func (r *resolver) preparedDeclaration(ref rawRef) (Reference, Candidate, error) {
+	if ref.prepared <= 0 || ref.prepared > len(r.prepared) {
+		return Reference{}, Candidate{}, &Diagnostic{Category: "scope", Message: "prepared result is not visible", Reference: ref.text, At: ref.origin}
+	}
+	p := r.prepared[ref.prepared-1]
+	return p.reference, Candidate{ID: p.diagnosticID, Declaration: p.binder.Origin}, nil
 }
 func unit(kind string, origin Origin) *Node {
 	return &Node{Kind: kind, Type: "unit", Origins: []Origin{origin}}

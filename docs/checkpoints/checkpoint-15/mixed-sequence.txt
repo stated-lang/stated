@@ -1,0 +1,1 @@
+First compute a copy of the reference sequence. Then if the threshold is greater than the cutoff, first compute the distinct values of that copy. Then collect those values in encounter order into a fresh sequence. Retain every occurrence. Otherwise, collect that copy in encounter order into a fresh sequence. Retain every occurrence.

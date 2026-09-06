@@ -309,7 +309,7 @@ func (p *parser) document() (*rawDocument, error) {
 	// every delimiter and continuation is consumed from the token stream.
 	for p.err == nil && (p.matches("First compute") || p.matches("Then compute")) {
 		start := p.pos
-		if len(p.preparations) == 0 {
+		if len(p.preparations) == base {
 			p.need("First compute")
 		} else {
 			p.need("Then compute")
