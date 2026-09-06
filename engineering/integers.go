@@ -87,6 +87,28 @@ func sequenceStateTransitionParticipants(t Term) (string, string, string, bool) 
 	return "state", "source", state, true
 }
 
+// parameterizedSequenceStateTransitionParticipants recognizes the single
+// checkpoint-30 extension to repetition: an existing state and read-only
+// sequence plus one fixed int64 parameter produce the same state type. Roles
+// are semantic metadata and therefore independent of declaration order.
+func parameterizedSequenceStateTransitionParticipants(t Term) (string, string, string, string, bool) {
+	if t.Category != "integer_concept" || t.Operation != "produce" || len(t.Participants) != 4 {
+		return "", "", "", "", false
+	}
+	roles := map[string]string{}
+	for _, p := range t.Participants {
+		if _, duplicate := roles[p.Name]; duplicate {
+			return "", "", "", "", false
+		}
+		roles[p.Name] = p.Type
+	}
+	state := roles["state"]
+	if state != "pair<int64,int64>" || roles["source"] != "sequence<int64>" || roles["parameter"] != "int64" || roles["result"] != state {
+		return "", "", "", "", false
+	}
+	return "state", "source", "parameter", state, true
+}
+
 // binaryIntegerParticipants recognizes exactly the bounded accumulation frame.
 // Names are semantic roles, so metadata order cannot alter argument mapping.
 func binaryIntegerParticipants(t Term) (map[string]string, bool) {

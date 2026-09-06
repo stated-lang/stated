@@ -163,8 +163,8 @@ func phraseKey(form string) (string, error) {
 	}
 	words := []string{}
 	for _, t := range ts[:len(ts)-1] {
-		for _, c := range t.text {
-			if c < 'a' || c > 'z' {
+		for i, c := range t.text {
+			if (c < 'a' || c > 'z') && (c != '-' || i == 0 || i == len(t.text)-1) {
 				return "", fmt.Errorf("phrases contain words only")
 			}
 		}
@@ -240,6 +240,9 @@ func validate(v Vocabulary, p Profile, c Context) error {
 				ok, matchesFrame = true, true
 			}
 			if _, _, _, transition := sequenceStateTransitionParticipants(t); transition {
+				ok, matchesFrame = true, true
+			}
+			if _, _, _, _, transition := parameterizedSequenceStateTransitionParticipants(t); transition {
 				ok, matchesFrame = true, true
 			}
 		}

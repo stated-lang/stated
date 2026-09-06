@@ -10,15 +10,21 @@ func (r *resolver) resolveRepetition(d *rawDocument) error {
 		return err
 	}
 	role, stateType, unary := stateTransitionParticipant(a.transition.term)
-	sequenceRole := ""
+	sequenceRole, parameterRole := "", ""
 	if state, source, typ, ok := sequenceStateTransitionParticipants(a.transition.term); ok {
 		role, stateType, sequenceRole = state, typ, source
+	}
+	if state, source, parameter, typ, ok := parameterizedSequenceStateTransitionParticipants(a.transition.term); ok {
+		role, stateType, sequenceRole, parameterRole = state, typ, source, parameter
 	}
 	if (!unary && sequenceRole == "") || a.transition.term.Realization == nil || initial.Type != stateType {
 		return &Diagnostic{Category: "type", Message: "iteration transition must consume and return the initial state type", At: a.transition.origin}
 	}
 	if sequenceRole == "" && a.sequence != nil {
 		return &Diagnostic{Category: "type", Message: "state-only iteration transition does not accept a sequence argument", At: a.sequence.origin}
+	}
+	if parameterRole == "" && a.parameter != nil {
+		return &Diagnostic{Category: "type", Message: "iteration transition does not accept a fixed parameter", At: a.parameter.origin}
 	}
 	var transitionSource Reference
 	if sequenceRole != "" {
@@ -29,6 +35,16 @@ func (r *resolver) resolveRepetition(d *rawDocument) error {
 			return &Diagnostic{Category: "type", Message: "iteration transition sequence must be an existing sequence reference; prepare computed sequence expressions first", At: a.sequence.origin}
 		}
 		transitionSource, err = r.participant(*a.sequence, "sequence<int64>")
+		if err != nil {
+			return err
+		}
+	}
+	var transitionParameter Reference
+	if parameterRole != "" {
+		if a.parameter == nil {
+			return &Diagnostic{Category: "participant", Message: "iteration transition requires an explicit fixed parameter", At: a.transition.origin}
+		}
+		transitionParameter, err = r.participant(*a.parameter, "int64")
 		if err != nil {
 			return err
 		}
@@ -65,6 +81,9 @@ func (r *resolver) resolveRepetition(d *rawDocument) error {
 	participants := []Reference{initial}
 	if sequenceRole != "" {
 		participants = append(participants, transitionSource)
+	}
+	if parameterRole != "" {
+		participants = append(participants, transitionParameter)
 	}
 	if a.stop != nil {
 		participants = append(participants, limit)
@@ -113,6 +132,9 @@ func (r *resolver) resolveRepetition(d *rawDocument) error {
 	transitionActuals := map[string]Reference{role: accRef}
 	if sequenceRole != "" {
 		transitionActuals[sequenceRole] = transitionSource
+	}
+	if parameterRole != "" {
+		transitionActuals[parameterRole] = transitionParameter
 	}
 	transition, err := r.instantiate(*a.transition.term.Realization, transitionActuals, a.transition.origin)
 	if err != nil {

@@ -27,7 +27,7 @@ func lex(s string) ([]token, error) {
 		start := i
 		at := Span{Start: i, Line: line, Column: col}
 		if s[i] >= 'A' && s[i] <= 'Z' || s[i] >= 'a' && s[i] <= 'z' {
-			for i < len(s) && (s[i] >= 'A' && s[i] <= 'Z' || s[i] >= 'a' && s[i] <= 'z') {
+			for i < len(s) && (s[i] >= 'A' && s[i] <= 'Z' || s[i] >= 'a' && s[i] <= 'z' || s[i] == '-' && i+1 < len(s) && (s[i+1] >= 'A' && s[i+1] <= 'Z' || s[i+1] >= 'a' && s[i+1] <= 'z')) {
 				i++
 			}
 		} else if strings.ContainsRune(".,;'", rune(s[i])) {
@@ -127,11 +127,13 @@ type rawDocument struct {
 // rawRepetition is the source form for a state-driven transition. Unlike
 // accumulation it has no occurrence source: the returned state supplies the
 // next transition input. The optional explicit source is a fixed read-only
-// participant of the bounded sequence transition frame.
+// participant of the bounded sequence transition frame. The optional fixed
+// parameter belongs only to the bounded parameterized pair-state frame.
 type rawRepetition struct {
 	initial           rawRef
 	transition        termUse
 	sequence          *rawRef
+	parameter         *rawRef
 	stop              *rawAccumulationStop
 	guard             *rawRepetitionGuard
 	prefix            bool
@@ -243,7 +245,39 @@ func (p *parser) preparationExpression() rawPreparation {
 		probe := *p
 		probe.pos, probe.err = start, nil
 		scalar := probe.scalarExpression(false)
-		if probe.err == nil && probe.matches(".") {
+		scalarCandidates := []Candidate{}
+		scalarComplete := probe.err == nil && probe.matches(".")
+		if scalarComplete {
+			switch {
+			case scalar.ref != nil && scalar.ref.prepared > 0:
+				prepared := p.preparations[scalar.ref.prepared-1]
+				scalarCandidates = append(scalarCandidates, Candidate{ID: prepared.diagnosticID, Declaration: prepared.resultOrigin})
+			case scalar.ref != nil && len(scalar.ref.ids) == 1:
+				scalarCandidates = append(scalarCandidates, Candidate{ID: scalar.ref.ids[0], Declaration: Origin{Kind: "context", Path: "inputs." + scalar.ref.ids[0]}})
+			case scalar.concept != nil:
+				scalarCandidates = append(scalarCandidates, Candidate{ID: scalar.concept.term.ID, Declaration: vo(scalar.concept.term)})
+			default:
+				scalarCandidates = append(scalarCandidates, Candidate{ID: "scalar-expression", Declaration: scalar.origin})
+			}
+		} else if diagnostic, ok := probe.err.(*Diagnostic); ok && diagnostic.Category == "reference" {
+			// A family-local ambiguity is still evidence that the scalar grammar
+			// has candidates. Retain only declarations whose matched phrase forms
+			// a complete preparation expression at this boundary.
+			for _, candidate := range p.scalarChoices(start) {
+				q := *p
+				q.pos, q.err = candidate.end, nil
+				if q.matches(".") {
+					scalarComplete = true
+					if candidate.ref.prepared > 0 {
+						prepared := p.preparations[candidate.ref.prepared-1]
+						scalarCandidates = append(scalarCandidates, Candidate{ID: prepared.diagnosticID, Declaration: prepared.resultOrigin})
+					} else if len(candidate.ref.ids) == 1 {
+						scalarCandidates = append(scalarCandidates, Candidate{ID: candidate.ref.ids[0], Declaration: Origin{Kind: "context", Path: "inputs." + candidate.ref.ids[0]}})
+					}
+				}
+			}
+		}
+		if scalarComplete {
 			conceptCandidates := []Candidate{}
 			for _, candidate := range choices {
 				q := *p
@@ -262,18 +296,7 @@ func (p *parser) preparationExpression() rawPreparation {
 				}
 			}
 			if len(conceptCandidates) > 0 {
-				d := &Diagnostic{Category: "reference", Message: "preparation is ambiguous between scalar and concept interpretations", Reference: p.tokens[start].text, At: p.at(), Candidates: conceptCandidates}
-				switch {
-				case scalar.ref != nil && scalar.ref.prepared > 0:
-					prepared := p.preparations[scalar.ref.prepared-1]
-					d.Candidates = append(d.Candidates, Candidate{ID: prepared.diagnosticID, Declaration: prepared.resultOrigin})
-				case scalar.ref != nil && len(scalar.ref.ids) == 1:
-					d.Candidates = append(d.Candidates, Candidate{ID: scalar.ref.ids[0], Declaration: Origin{Kind: "context", Path: "inputs." + scalar.ref.ids[0]}})
-				case scalar.concept != nil:
-					d.Candidates = append(d.Candidates, Candidate{ID: scalar.concept.term.ID, Declaration: vo(scalar.concept.term)})
-				default:
-					d.Candidates = append(d.Candidates, Candidate{ID: "scalar-expression", Declaration: scalar.origin})
-				}
+				d := &Diagnostic{Category: "reference", Message: "preparation is ambiguous between scalar and concept interpretations", Reference: p.tokens[start].text, At: p.at(), Candidates: append(conceptCandidates, scalarCandidates...)}
 				p.err = d
 				return rawPreparation{}
 			}
@@ -439,7 +462,8 @@ func (p *parser) stateTransitionTerm(required bool) *termUse {
 	for _, t := range p.v.Terms {
 		_, _, unary := stateTransitionParticipant(t)
 		_, _, _, withSequence := sequenceStateTransitionParticipants(t)
-		if !unary && !withSequence {
+		_, _, _, _, withParameter := parameterizedSequenceStateTransitionParticipants(t)
+		if !unary && !withSequence && !withParameter {
 			continue
 		}
 		for _, f := range t.Forms {
@@ -605,7 +629,14 @@ func (p *parser) document() (*rawDocument, error) {
 		p.need("using")
 		if u := p.stateTransitionTerm(true); u != nil {
 			d.repetition.transition = *u
-			if _, _, _, takesSequence := sequenceStateTransitionParticipants(u.term); takesSequence {
+			if _, _, _, _, takesParameter := parameterizedSequenceStateTransitionParticipants(u.term); takesParameter {
+				p.need("in")
+				source := p.sequenceRef(false)
+				d.repetition.sequence = &source
+				p.need("for")
+				parameter := p.scalarRef()
+				d.repetition.parameter = &parameter
+			} else if _, _, _, takesSequence := sequenceStateTransitionParticipants(u.term); takesSequence {
 				p.need("in")
 				source := p.sequenceRef(false)
 				d.repetition.sequence = &source
@@ -661,6 +692,9 @@ func (p *parser) document() (*rawDocument, error) {
 		d.inputs = []rawRef{d.repetition.initial}
 		if d.repetition.sequence != nil {
 			d.inputs = append(d.inputs, *d.repetition.sequence)
+		}
+		if d.repetition.parameter != nil {
+			d.inputs = append(d.inputs, *d.repetition.parameter)
 		}
 		if d.repetition.stop != nil {
 			d.inputs = append(d.inputs, historicalLimit)

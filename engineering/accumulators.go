@@ -138,13 +138,13 @@ func (e *evaluator) evalScalar(n *Node, env *activation, id uint64) (flow, error
 			prior.accumulator.value = updated.Value
 			e.emit(n, id, TraceEvent{Kind: "accumulator_replace", Source: prior.accumulator.id, SourceActivation: prior.accumulator.activation, Prior: intValue(old), Value: intValue(updated.Value)})
 		} else {
-			updated, _, _, err := e.pair(n.Right, env, n)
+			updated, updatedSource, updatedActivation, err := e.pair(n.Right, env, n)
 			if err != nil {
 				return flow{}, err
 			}
 			old := prior.accumulator.pair
 			prior.accumulator.pair = updated
-			e.emit(n, id, TraceEvent{Kind: "accumulator_replace", Source: prior.accumulator.id, SourceActivation: prior.accumulator.activation, PriorPair: pairPointer(old), Pair: pairPointer(updated)})
+			e.emit(n, id, TraceEvent{Kind: "accumulator_replace", Source: prior.accumulator.id, SourceActivation: prior.accumulator.activation, Target: updatedSource, TargetActivation: updatedActivation, PriorPair: pairPointer(old), Pair: pairPointer(updated)})
 		}
 		return flow{}, nil
 	case "integer_literal":

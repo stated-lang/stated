@@ -1,0 +1,10 @@
+{
+  "inputs": [
+    {"id":"reference","forms":["the reference sequence"],"type":"sequence<int64>"},
+    {"id":"initial","forms":["the initial value"],"type":"int64"},
+    {"id":"initial-pair","forms":["the initial pair"],"type":"pair<int64,int64>"},
+    {"id":"limit","forms":["the limit"],"type":"int64"},
+    {"id":"candidate","forms":["the candidate"],"type":"int64"},
+    {"id":"initial-interval","forms":["the initial interval"],"type":"pair<int64,int64>"}
+  ]
+}

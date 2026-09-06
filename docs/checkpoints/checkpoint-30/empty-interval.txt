@@ -1,0 +1,1 @@
+Iterate from the initial interval using lower-bound narrowing in the reference sequence for the candidate. Before each update, continue only when the second component of the accumulated value is greater than the first component of the accumulated value. Return the final accumulated value.
