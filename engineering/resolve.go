@@ -286,6 +286,9 @@ func (r *resolver) resolve(d *rawDocument) error {
 	if d.repetition != nil {
 		return r.resolveRepetition(d)
 	}
+	if d.worklist != nil {
+		return r.resolveWorklist(d)
+	}
 	if d.aggregation != nil {
 		return r.resolveAggregation(d)
 	}

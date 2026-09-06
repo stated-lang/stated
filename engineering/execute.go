@@ -86,31 +86,50 @@ type TraceOperand struct {
 	Source              string `json:"source,omitempty"`
 	SourceActivation    uint64 `json:"source_activation,omitempty"`
 	Position            *int   `json:"position,omitempty"`
+	Occurrence          uint64 `json:"occurrence,omitempty"`
 }
 type TraceEvent struct {
-	Prior            *int64        `json:"prior,omitempty"`
-	PriorPair        *Pair         `json:"prior_pair,omitempty"`
-	Contribution     *int64        `json:"contribution,omitempty"`
-	Step             uint64        `json:"step"`
-	Kind             string        `json:"kind"`
-	ResultType       string        `json:"result_type,omitempty"`
-	Length           *int          `json:"length,omitempty"`
-	Node             string        `json:"node"`
-	SemanticID       string        `json:"semantic_id,omitempty"`
-	Activation       uint64        `json:"activation"`
-	Origin           Origin        `json:"origin"`
-	Source           string        `json:"source,omitempty"`
-	SourceActivation uint64        `json:"source_activation,omitempty"`
-	Position         *int          `json:"position,omitempty"`
-	Value            *int64        `json:"value,omitempty"`
-	Pair             *Pair         `json:"pair,omitempty"`
-	Left             *TraceOperand `json:"left,omitempty"`
-	Right            *TraceOperand `json:"right,omitempty"`
-	Result           *bool         `json:"result,omitempty"`
-	Target           string        `json:"target,omitempty"`
-	TargetActivation uint64        `json:"target_activation,omitempty"`
-	Definition       string        `json:"definition,omitempty"`
-	Reason           string        `json:"reason,omitempty"`
+	Prior            *int64         `json:"prior,omitempty"`
+	PriorPair        *Pair          `json:"prior_pair,omitempty"`
+	Contribution     *int64         `json:"contribution,omitempty"`
+	Step             uint64         `json:"step"`
+	Kind             string         `json:"kind"`
+	ResultType       string         `json:"result_type,omitempty"`
+	Length           *int           `json:"length,omitempty"`
+	Node             string         `json:"node"`
+	SemanticID       string         `json:"semantic_id,omitempty"`
+	Activation       uint64         `json:"activation"`
+	Origin           Origin         `json:"origin"`
+	Source           string         `json:"source,omitempty"`
+	SourceActivation uint64         `json:"source_activation,omitempty"`
+	Position         *int           `json:"position,omitempty"`
+	Value            *int64         `json:"value,omitempty"`
+	Pair             *Pair          `json:"pair,omitempty"`
+	Left             *TraceOperand  `json:"left,omitempty"`
+	Right            *TraceOperand  `json:"right,omitempty"`
+	Result           *bool          `json:"result,omitempty"`
+	Target           string         `json:"target,omitempty"`
+	TargetActivation uint64         `json:"target_activation,omitempty"`
+	Definition       string         `json:"definition,omitempty"`
+	Reason           string         `json:"reason,omitempty"`
+	Policy           string         `json:"policy,omitempty"`
+	Occurrence       uint64         `json:"occurrence,omitempty"`
+	Pending          *[]int64       `json:"pending,omitempty"`
+	Bindings         []TraceBinding `json:"bindings,omitempty"`
+}
+
+// TraceBinding records the actual value or sequence identity received by an
+// ordinary definition activation. It is observational only and performs no
+// evaluator operation or charge.
+type TraceBinding struct {
+	Formal           string `json:"formal"`
+	Actual           string `json:"actual"`
+	ActualActivation uint64 `json:"actual_activation,omitempty"`
+	Type             string `json:"type"`
+	Value            *int64 `json:"value,omitempty"`
+	Source           string `json:"source,omitempty"`
+	SourceActivation uint64 `json:"source_activation,omitempty"`
+	Occurrence       uint64 `json:"occurrence,omitempty"`
 }
 
 // DecodeRuntimeInputs validates JSON against declared input IDs/types without
@@ -193,6 +212,20 @@ type runtimeSequence struct {
 	mutable     bool
 	declaration *Node
 }
+type pendingOccurrence struct {
+	id     uint64
+	value  int64
+	source TraceOperand
+}
+type runtimeWorklist struct {
+	id          string
+	activation  uint64
+	policy      string
+	pending     []pendingOccurrence
+	head        int
+	next        uint64
+	declaration *Node
+}
 type cell struct {
 	accumulator      *runtimeAccumulator
 	scalarSource     string
@@ -203,6 +236,8 @@ type cell struct {
 	pairValue        bool
 	sequence         *runtimeSequence
 	position         *int
+	occurrence       uint64
+	worklist         *runtimeWorklist
 }
 type activation struct {
 	parent       *activation
@@ -211,6 +246,7 @@ type activation struct {
 	id           uint64
 	owned        []*runtimeSequence
 	accumulators []*runtimeAccumulator
+	worklists    []*runtimeWorklist
 }
 
 func (a *activation) lookup(id string) (cell, bool) {
@@ -256,6 +292,7 @@ type flow struct {
 	scalarSource     string
 	scalarActivation uint64
 	scalarPosition   *int
+	scalarOccurrence uint64
 	sequence         *runtimeSequence
 	kind             flowKind
 	value            bool
@@ -489,6 +526,29 @@ func (e *evaluator) preflight(n *Node, path string) error {
 		if n.Store.Owner == "" || n.Store.Initial.Value != "empty" || n.Store.Update.Value != "append_all_occurrences" || (n.Store.Lifetime.Value != "private_until_check_returns" && n.Store.Lifetime.Value != "private_until_scope_returns") {
 			return unsupported("unsupported collected-sequence policy")
 		}
+	case "create_worklist":
+		if n.Type != "unit" || n.Worklist == nil || n.Worklist.ID == "" || n.Worklist.Owner == "" || (n.Worklist.Policy != "fifo" && n.Worklist.Policy != "lifo") || n.Worklist.Lifetime.Value != "private_until_scope_returns" {
+			return unsupported("unsupported worklist declaration")
+		}
+		want := "append_array_with_fifo_head_index"
+		if n.Worklist.Policy == "lifo" {
+			want = "append_array_with_tail_removal"
+		}
+		if n.Worklist.Representation.Value != want {
+			return unsupported("unsupported worklist representation")
+		}
+	case "worklist_insert":
+		if n.Type != "unit" || n.Source == nil || n.Source.Type != "worklist<int64>" || n.Left == nil || n.Left.Type != "int64" || (n.Policy != "fifo" && n.Policy != "lifo") || n.Rule == nil || n.Rule.Value != "append_pending_occurrence" {
+			return unsupported("invalid worklist insertion")
+		}
+	case "worklist_empty":
+		if n.Type != "boolean" || n.ID == "" || n.Source == nil || n.Source.Type != "worklist<int64>" || (n.Policy != "fifo" && n.Policy != "lifo") || n.Rule == nil || n.Rule.Value != "observe_pending_extent" {
+			return unsupported("invalid worklist emptiness observation")
+		}
+	case "worklist_remove":
+		if n.Type != "int64" || n.ID == "" || n.Source == nil || n.Source.Type != "worklist<int64>" || (n.Policy != "fifo" && n.Policy != "lifo") || n.Rule == nil || n.Rule.Value != "remove_one_pending_occurrence" {
+			return unsupported("invalid worklist removal")
+		}
 	case "insert":
 		if n.Source == nil || n.Left == nil || n.Rule == nil || n.Rule.Value != "synchronous_before_advance" {
 			return unsupported("unsupported insertion")
@@ -558,7 +618,7 @@ func (e *evaluator) scalar(ref *Reference, env *activation, n *Node) (TraceOpera
 	if !ok || !v.scalar {
 		return TraceOperand{}, e.fail("execution_state", "unbound integer reference: "+ref.ID, n)
 	}
-	operand := TraceOperand{Reference: ref.ID, ReferenceActivation: env.referenceActivation(ref.ID), Value: v.integer, Position: v.position, Source: v.scalarSource, SourceActivation: v.scalarActivation}
+	operand := TraceOperand{Reference: ref.ID, ReferenceActivation: env.referenceActivation(ref.ID), Value: v.integer, Position: v.position, Occurrence: v.occurrence, Source: v.scalarSource, SourceActivation: v.scalarActivation}
 	if operand.Source == "" {
 		operand.Source = ref.ID
 	}
@@ -714,8 +774,8 @@ func (e *evaluator) eval(n *Node, env *activation) (flow, error) {
 			if out.kind != integerResult {
 				return flow{}, e.fail("execution_state", "binding requires integer result", n)
 			}
-			frame := &activation{parent: env, values: map[string]cell{n.Binder.ID: {integer: out.integer, scalar: true, scalarSource: out.scalarSource, scalarActivation: out.scalarActivation, position: out.scalarPosition}}, id: id}
-			e.emit(n, id, TraceEvent{Kind: "result_bind", Source: out.scalarSource, SourceActivation: out.scalarActivation, ResultType: "int64", Value: intValue(out.integer)})
+			frame := &activation{parent: env, values: map[string]cell{n.Binder.ID: {integer: out.integer, scalar: true, scalarSource: out.scalarSource, scalarActivation: out.scalarActivation, position: out.scalarPosition, occurrence: out.scalarOccurrence}}, id: id}
+			e.emit(n, id, TraceEvent{Kind: "result_bind", Source: out.scalarSource, SourceActivation: out.scalarActivation, ResultType: "int64", Value: intValue(out.integer), Occurrence: out.scalarOccurrence})
 			return e.eval(n.Items[1], frame)
 		}
 		if n.Binder.Type == "pair<int64,int64>" {
@@ -739,7 +799,21 @@ func (e *evaluator) eval(n *Node, env *activation) (flow, error) {
 	case "sequence":
 		return e.evaluateItems(n.Items, env)
 	case "definition_instance":
-		e.emit(n, id, TraceEvent{Kind: "definition_enter", Definition: n.Instance.Definition})
+		entered := TraceEvent{Kind: "definition_enter", Definition: n.Instance.Definition}
+		for _, binding := range n.Instance.Bindings {
+			trace := TraceBinding{Formal: binding.Formal, Actual: binding.Actual.ID, ActualActivation: env.referenceActivation(binding.Actual.ID), Type: binding.Actual.Type}
+			if binding.Actual.Type == "int64" {
+				if operand, err := e.scalar(&binding.Actual, env, n); err == nil {
+					trace.Value, trace.Source, trace.SourceActivation, trace.Occurrence = intValue(operand.Value), operand.Source, operand.SourceActivation, operand.Occurrence
+				}
+			} else if binding.Actual.Type == "sequence<int64>" {
+				if source, err := e.source(&binding.Actual, env, n); err == nil {
+					trace.Source, trace.SourceActivation = source.id, source.activation
+				}
+			}
+			entered.Bindings = append(entered.Bindings, trace)
+		}
+		e.emit(n, id, entered)
 		frame := &activation{parent: env, values: map[string]cell{}, id: id}
 		out, err := e.eval(n.Items[0], frame)
 		event := TraceEvent{Kind: "definition_return", Definition: n.Instance.Definition}
@@ -750,6 +824,8 @@ func (e *evaluator) eval(n *Node, env *activation) (flow, error) {
 		} else if out.kind == integerResult && n.Type == "int64" {
 			event.ResultType = n.Type
 			event.Value = intValue(out.integer)
+			event.Source = out.scalarSource
+			event.SourceActivation = out.scalarActivation
 		} else if out.kind == pairResult && n.Type == "pair<int64,int64>" {
 			event.ResultType = n.Type
 			event.Pair = &out.pair
@@ -839,6 +915,73 @@ func (e *evaluator) eval(n *Node, env *activation) (flow, error) {
 		owner.owned = append(owner.owned, store)
 		e.emit(n, id, TraceEvent{Kind: "store_create", Source: store.id, SourceActivation: id, Target: owner.scope, TargetActivation: owner.id})
 		return flow{}, nil
+	case "create_worklist":
+		owner := env.target(n.Worklist.Owner)
+		if owner == nil {
+			return flow{}, e.fail("execution_state", "worklist owner scope is not active", n)
+		}
+		if _, exists := owner.values[n.Worklist.ID]; exists {
+			return flow{}, e.fail("execution_state", "worklist declaration already active in owning scope", n)
+		}
+		work := &runtimeWorklist{id: n.Worklist.ID, activation: id, policy: n.Worklist.Policy, declaration: n}
+		owner.values[work.id] = cell{worklist: work}
+		owner.worklists = append(owner.worklists, work)
+		e.emit(n, id, TraceEvent{Kind: "worklist_create", Source: work.id, SourceActivation: id, Target: owner.scope, TargetActivation: owner.id, Policy: work.policy, Pending: pendingSnapshot(work)})
+		return flow{}, nil
+	case "worklist_insert":
+		cell, ok := env.lookup(n.Source.ID)
+		if !ok || cell.worklist == nil {
+			return flow{}, e.fail("execution_state", "insertion requires a private worklist", n)
+		}
+		work := cell.worklist
+		if work.policy != n.Policy {
+			return flow{}, e.fail("execution_state", "worklist insertion policy mismatch", n)
+		}
+		value, err := e.scalar(n.Left, env, n)
+		if err != nil {
+			return flow{}, err
+		}
+		work.next++
+		occurrence := pendingOccurrence{id: work.next, value: value.Value, source: value}
+		work.pending = append(work.pending, occurrence)
+		e.emit(n, id, TraceEvent{Kind: "worklist_insert", Source: work.id, SourceActivation: work.activation, Policy: work.policy, Occurrence: occurrence.id, Value: intValue(value.Value), Left: &value, Pending: pendingSnapshot(work)})
+		return flow{}, nil
+	case "worklist_empty":
+		cell, ok := env.lookup(n.Source.ID)
+		if !ok || cell.worklist == nil {
+			return flow{}, e.fail("execution_state", "emptiness observation requires a private worklist", n)
+		}
+		work := cell.worklist
+		if work.policy != n.Policy {
+			return flow{}, e.fail("execution_state", "worklist observation policy mismatch", n)
+		}
+		empty := work.head >= len(work.pending)
+		e.emit(n, id, TraceEvent{Kind: "worklist_empty", Source: work.id, SourceActivation: work.activation, Policy: work.policy, Result: boolValue(empty), Pending: pendingSnapshot(work)})
+		return flow{kind: booleanResult, value: empty}, nil
+	case "worklist_remove":
+		cell, ok := env.lookup(n.Source.ID)
+		if !ok || cell.worklist == nil {
+			return flow{}, e.fail("execution_state", "removal requires a private worklist", n)
+		}
+		work := cell.worklist
+		if work.policy != n.Policy {
+			return flow{}, e.fail("execution_state", "worklist removal policy mismatch", n)
+		}
+		if work.head >= len(work.pending) {
+			return flow{}, e.fail("execution_state", "cannot remove from an empty worklist", n)
+		}
+		index := work.head
+		if work.policy == "lifo" {
+			index = len(work.pending) - 1
+		}
+		removed := work.pending[index]
+		if work.policy == "fifo" {
+			work.head++
+		} else {
+			work.pending = work.pending[:index]
+		}
+		e.emit(n, id, TraceEvent{Kind: "worklist_remove", Source: work.id, SourceActivation: work.activation, Policy: work.policy, Occurrence: removed.id, Value: intValue(removed.value), Left: &removed.source, Pending: pendingSnapshot(work)})
+		return flow{kind: integerResult, integer: removed.value, scalarReference: n.ID, scalarSource: work.id, scalarActivation: work.activation, scalarOccurrence: removed.id}, nil
 	case "insert":
 		store, err := e.source(n.Source, env, n)
 		if err != nil {
@@ -937,9 +1080,28 @@ func (e *evaluator) release(frame *activation, n *Node) {
 		e.emit(accumulator.declaration, accumulator.activation, TraceEvent{Kind: "accumulator_release", Source: accumulator.id, SourceActivation: accumulator.activation, Target: n.ID, TargetActivation: frame.id})
 	}
 	frame.accumulators = nil
+	for _, work := range frame.worklists {
+		delete(frame.values, work.id)
+		work.pending = nil
+		e.emit(work.declaration, work.activation, TraceEvent{Kind: "worklist_release", Source: work.id, SourceActivation: work.activation, Target: n.ID, TargetActivation: frame.id, Policy: work.policy})
+	}
+	frame.worklists = nil
 	for _, store := range frame.owned {
 		delete(frame.values, store.id)
 		store.values = nil
 		e.emit(store.declaration, store.activation, TraceEvent{Kind: "store_release", Source: store.id, SourceActivation: store.activation, Target: n.ID, TargetActivation: frame.id})
 	}
+}
+
+func pendingValues(work *runtimeWorklist) []int64 {
+	values := make([]int64, 0, len(work.pending)-work.head)
+	for i := work.head; i < len(work.pending); i++ {
+		values = append(values, work.pending[i].value)
+	}
+	return values
+}
+
+func pendingSnapshot(work *runtimeWorklist) *[]int64 {
+	values := pendingValues(work)
+	return &values
 }

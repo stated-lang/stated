@@ -118,10 +118,21 @@ type rawDocument struct {
 	scalarReturn *rawScalar
 	accumulation *rawAccumulation
 	repetition   *rawRepetition
+	worklist     *rawWorklist
 	outcome      Term
 	origin       Origin
 	inputs       []rawRef
 	activities   []*rawActivity
+}
+
+// rawWorklist retains the grammatical relationships needed by lowering. In
+// particular, the expansion parameter is structural and is never rediscovered from
+// the authored spelling "that value".
+type rawWorklist struct {
+	seeds, expansionSource rawRef
+	policy                 string
+	expansion              termUse
+	origin                 Origin
 }
 
 // rawRepetition is the source form for a state-driven transition. Unlike
@@ -616,7 +627,63 @@ func (p *parser) document() (*rawDocument, error) {
 	}
 	d := &rawDocument{}
 	start := p.pos
-	if p.eat("Return") {
+	if p.eat("Process") {
+		w := &rawWorklist{origin: p.span(start)}
+		w.seeds = p.sequenceRef(false)
+		p.need("values using a")
+		switch {
+		case p.eat("first-in, first-out"):
+			w.policy = "fifo"
+		case p.eat("last-in, first-out"):
+			w.policy = "lifo"
+		default:
+			p.fail("policy", "missing or unsupported worklist removal policy", p.tokens[p.pos].text, p.at())
+		}
+		p.need("worklist. After removing each value, append it to a fresh result sequence. Add")
+		expansionStart := p.pos
+		type match struct {
+			term Term
+			end  int
+		}
+		var matches []match
+		for _, term := range p.v.Terms {
+			if term.Category != "sequence_concept" || term.Operation != "parameterized_produce" {
+				continue
+			}
+			for _, form := range term.Forms {
+				p.pos = expansionStart
+				if p.eat(form) {
+					matches = append(matches, match{term, p.pos})
+				}
+			}
+		}
+		p.pos = expansionStart
+		if len(matches) != 1 {
+			diagnostic := &Diagnostic{Category: "reference", Message: "worklist expansion needs exactly one declared parameterized sequence concept", Reference: p.tokens[p.pos].text, At: p.at()}
+			for _, candidate := range matches {
+				diagnostic.Candidates = append(diagnostic.Candidates, Candidate{candidate.term.ID, vo(candidate.term)})
+			}
+			if p.err == nil {
+				p.err = diagnostic
+			}
+		} else {
+			p.pos = matches[0].end
+			w.expansion = termUse{matches[0].term, p.span(expansionStart)}
+		}
+		// This phrase denotes the removed occurrence by the enclosing worklist
+		// grammar, not by the collection-transformation occurrence scope.
+		p.need("that value in")
+		w.expansionSource = p.sequenceRef(false)
+		p.need("to the worklist in encounter order. Continue until the worklist is empty.")
+		w.origin = p.span(start)
+		d.worklist, d.origin = w, w.origin
+		d.inputs = []rawRef{w.seeds, w.expansionSource}
+		if p.err == nil && p.tokens[p.pos].text != "<eof>" && !(p.boundary == "otherwise" && p.matches("Otherwise")) {
+			p.fail("syntax", "unrecognized trailing material", p.tokens[p.pos].text, p.at())
+		}
+		d.preparations, d.prepBase = local, base
+		return d, p.err
+	} else if p.eat("Return") {
 		d.scalarReturn = p.scalarExpression(false)
 		d.origin = p.span(start)
 		p.need(".")

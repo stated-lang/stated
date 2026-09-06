@@ -1,13 +1,13 @@
 # Documentation
 
-This index separates current entry points, historical checkpoint records, and design proposals. Checkpoint documents remain beside their source, context, and input fixtures so each checkpoint is self-contained.
+This index separates current entry points, historical checkpoint records, and design proposals. Checkpoint documents remain beside their new source, context, and input fixtures; when a checkpoint deliberately reuses an earlier vocabulary or definition source, its execution record names that dependency explicitly.
 
 ## Start here
 
 - [README](../README.md) — project overview, commands, and public entry points.
 - [Checkpoint 1 language specification](checkpoints/checkpoint-1/SPEC.md) — grammar and behavior of the original expression language.
-- [Latest checkpoint](checkpoints/checkpoint-24/CHECKPOINT-24.md) — pre-update guarded repetition.
-- [Latest execution evidence](checkpoints/checkpoint-24/EXECUTION.md) — checkpoint 24 runtime and verification coverage.
+- [Latest checkpoint](checkpoints/checkpoint-34/CHECKPOINT-34.md) — explicit FIFO/LIFO worklist processing.
+- [Latest execution evidence](checkpoints/checkpoint-34/EXECUTION.md) — checkpoint 34 runtime and verification coverage.
 
 ## Checkpoint history
 
@@ -38,6 +38,16 @@ This index separates current entry points, historical checkpoint records, and de
 | 22 | [Checkpoint 22](checkpoints/checkpoint-22/CHECKPOINT-22.md) | [Execution](checkpoints/checkpoint-22/EXECUTION.md) |
 | 23 | [Checkpoint 23](checkpoints/checkpoint-23/CHECKPOINT-23.md) | [Execution](checkpoints/checkpoint-23/EXECUTION.md) |
 | 24 | [Checkpoint 24](checkpoints/checkpoint-24/CHECKPOINT-24.md) | [Execution](checkpoints/checkpoint-24/EXECUTION.md) |
+| 25 | [Checkpoint 25](checkpoints/checkpoint-25/CHECKPOINT-25.md) | [Execution](checkpoints/checkpoint-25/EXECUTION.md) |
+| 26 | [Checkpoint 26](checkpoints/checkpoint-26/CHECKPOINT-26.md) | [Execution](checkpoints/checkpoint-26/EXECUTION.md) |
+| 27 | [Checkpoint 27](checkpoints/checkpoint-27/CHECKPOINT-27.md) | [Execution](checkpoints/checkpoint-27/EXECUTION.md) |
+| 28 | [Checkpoint 28](checkpoints/checkpoint-28/CHECKPOINT-28.md) | [Execution](checkpoints/checkpoint-28/EXECUTION.md) |
+| 29 | [Checkpoint 29](checkpoints/checkpoint-29/CHECKPOINT-29.md) | [Execution](checkpoints/checkpoint-29/EXECUTION.md) |
+| 30 | [Checkpoint 30](checkpoints/checkpoint-30/CHECKPOINT-30.md) | [Execution](checkpoints/checkpoint-30/EXECUTION.md) |
+| 31 | [Checkpoint 31](checkpoints/checkpoint-31/CHECKPOINT-31.md) | [Execution](checkpoints/checkpoint-31/EXECUTION.md) |
+| 32 | [Checkpoint 32](checkpoints/checkpoint-32/CHECKPOINT-32.md) | [Execution](checkpoints/checkpoint-32/EXECUTION.md) |
+| 33 | [Checkpoint 33](checkpoints/checkpoint-33/CHECKPOINT-33.md) | [Execution](checkpoints/checkpoint-33/EXECUTION.md) |
+| 34 | [Checkpoint 34](checkpoints/checkpoint-34/CHECKPOINT-34.md) | [Execution](checkpoints/checkpoint-34/EXECUTION.md) |
 
 ## Proposals and reviews
 

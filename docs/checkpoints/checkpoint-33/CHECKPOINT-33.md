@@ -52,6 +52,14 @@ of that source. The outer four visits continue after the inner exits. Existing
 result-binding and `insert` trace operands connect every appended value to its
 completed search result semantic ID and activation.
 
+Computed-target evidence additionally forms four exact, activation-specific
+chains: each `integer-double` return names its produced scalar source and
+activation; the corresponding `integerParameter` binding carries that same
+source, activation, and value; and the following search activation records that
+binding as its actual target formal with the same received value. Matching
+requires this full chain, so an unrelated earlier return cannot satisfy a later
+search assertion.
+
 For a prepared copy, one `integer-sequence-copy` activation and producer
 traversal complete before outer traversal. Every search length/read names the
 same returned copy identity and activation, while search state activations are

@@ -1,0 +1,1 @@
+Process the seed values using a last-in, first-out worklist. After removing each value, append it to a fresh result sequence. Add the values above that value in the reference sequence to the worklist in encounter order. Continue until the worklist is empty.

@@ -140,18 +140,35 @@ func TestCheckpoint33ComputedTargetsRetentionAndEmptyBoundaries(t *testing.T) {
 	if !reflect.DeepEqual(parameters, []int64{0, 2, 4, 10}) {
 		t.Fatalf("computed parameter bindings = %v", parameters)
 	}
-	for _, event := range searchInvocations33(x) {
-		foundDouble := false
-		for _, earlier := range x.Trace {
-			if earlier.Step >= event.Step {
+	var doubles, parameterBindings []TraceEvent
+	for _, event := range x.Trace {
+		if event.Kind == "definition_return" && event.Definition == "integer-double" {
+			doubles = append(doubles, event)
+		}
+		if event.Kind == "result_bind" && strings.Contains(event.SemanticID, "integerParameter") {
+			parameterBindings = append(parameterBindings, event)
+		}
+	}
+	searches := searchInvocations33(x)
+	if len(doubles) != 4 || len(parameterBindings) != 4 || len(searches) != 4 {
+		t.Fatalf("computed evidence cardinality = %d/%d/%d", len(doubles), len(parameterBindings), len(searches))
+	}
+	for i, search := range searches {
+		doubled, bound := doubles[i], parameterBindings[i]
+		var actual *TraceBinding
+		for j := range search.Bindings {
+			if search.Bindings[j].Formal == "search-target" {
+				actual = &search.Bindings[j]
 				break
 			}
-			if earlier.Kind == "definition_return" && earlier.Definition == "integer-double" {
-				foundDouble = true
-			}
 		}
-		if !foundDouble {
-			t.Fatal("search entered before its computed parameter completed")
+		if actual == nil || doubled.Value == nil || bound.Value == nil || actual.Value == nil ||
+			doubled.Step > bound.Step || bound.Step >= search.Step ||
+			doubled.Source != bound.Source || doubled.SourceActivation != bound.SourceActivation ||
+			bound.Source != actual.Source || bound.SourceActivation != actual.SourceActivation ||
+			*doubled.Value != *bound.Value || *bound.Value != *actual.Value || *actual.Value != parameters[i] ||
+			actual.Actual != bound.SemanticID {
+			t.Fatalf("computed invocation %d lacks its own producer/binding/actual chain: double=%#v bind=%#v search=%#v actual=%#v", i, doubled, bound, search, actual)
 		}
 	}
 

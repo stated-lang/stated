@@ -334,6 +334,9 @@ func (r *resolver) instantiate(x Realization, actuals map[string]Reference, use 
 		if n.Store != nil {
 			locals[n.Store.ID] = prefix + "/" + n.Store.ID
 		}
+		if n.Worklist != nil {
+			locals[n.Worklist.ID] = prefix + "/" + n.Worklist.ID
+		}
 	})
 	formals := map[string]Reference{}
 	for _, b := range bindings {
@@ -369,6 +372,10 @@ func (r *resolver) instantiate(x Realization, actuals map[string]Reference, use 
 		if n.Store != nil {
 			n.Store.ID = locals[n.Store.ID]
 			n.Store.Owner = locals[n.Store.Owner]
+		}
+		if n.Worklist != nil {
+			n.Worklist.ID = locals[n.Worklist.ID]
+			n.Worklist.Owner = locals[n.Worklist.Owner]
 		}
 		if n.Relative != nil {
 			n.Relative.Earlier = locals[n.Relative.Earlier]
@@ -456,6 +463,11 @@ func qualifyComposition(c *Composition, path, definitionID string) {
 			for _, c := range []*Commitment{&n.Store.Storage, &n.Store.Lookup, &n.Store.Initial, &n.Store.Lifetime, &n.Store.Update} {
 				commitment(c)
 			}
+		}
+		if n.Worklist != nil {
+			origin(&n.Worklist.Origin)
+			commitment(&n.Worklist.Representation)
+			commitment(&n.Worklist.Lifetime)
 		}
 		if n.Instance != nil {
 			for i := range n.Instance.Outcome.Origins {

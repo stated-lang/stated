@@ -59,6 +59,18 @@ type Store struct {
 	Origin   Origin     `json:"origin"`
 }
 
+// Worklist is private scheduling storage. It is deliberately distinct from a
+// sequence result: it supports only insertion, emptiness observation, and
+// policy-selected removal and can never be returned by a composition.
+type Worklist struct {
+	ID             string     `json:"id"`
+	Owner          string     `json:"owner"`
+	Policy         string     `json:"policy"`
+	Representation Commitment `json:"representation"`
+	Lifetime       Commitment `json:"lifetime"`
+	Origin         Origin     `json:"origin"`
+}
+
 // Node is a closed tagged union constructed only by the resolver. See GRAMMAR.md
 // for each kind's field contract. References and binders carry resolved types.
 type Node struct {
@@ -72,6 +84,7 @@ type Node struct {
 	Relative       *Relative      `json:"relative,omitempty"`
 	Order          *Commitment    `json:"order,omitempty"`
 	Store          *Store         `json:"store,omitempty"`
+	Worklist       *Worklist      `json:"worklist,omitempty"`
 	Items          []*Node        `json:"items,omitempty"`
 	Test           *Node          `json:"test,omitempty"`
 	Then           *Node          `json:"then,omitempty"`
