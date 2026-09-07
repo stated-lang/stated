@@ -1,0 +1,1 @@
+Build a table from the sequence consisting of the difference of one and one using checked subtraction followed by one values in encounter order. Until its length reaches the requested length, extend it using Fibonacci continuation. Return the completed table.

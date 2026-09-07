@@ -4,6 +4,7 @@ This index separates current entry points, historical checkpoint records, and de
 
 ## Start here
 
+- [PoC v0.1 release candidate](../release/README.md) — maintained authoring surface, library, examples, and acceptance runner.
 - [README](../README.md) — project overview, commands, and public entry points.
 - [Checkpoint 1 language specification](checkpoints/checkpoint-1/SPEC.md) — grammar and behavior of the original expression language.
 - [Latest checkpoint](checkpoints/checkpoint-47/CHECKPOINT-47.md) — standalone Go lowering for existing FIFO/LIFO graph worklists.

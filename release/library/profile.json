@@ -1,0 +1,69 @@
+{
+  "id": "review-v1",
+  "defaults": {
+    "traversal_order": "increasing_position",
+    "pair_order": "earlier_then_later",
+    "input_preservation": "read_only_stable",
+    "store_lifetime": "private_until_check_returns",
+    "phase_order": "complete_before_next",
+    "resources": "sufficient_resources_assumed"
+  },
+  "storage": {
+    "set": "fixed-chained-integer-hash-set",
+    "sequence": "collected-integer-sequence"
+  },
+  "policies": [
+    {
+      "id": "fixed-chained-integer-hash-set",
+      "storage": "set",
+      "lookup": "bucket_chain",
+      "choices": {
+        "representation": "separate_chaining",
+        "bucket_count": "256",
+        "hash": "unsigned_twos_complement_modulo_bucket_count",
+        "collision_order": "head_to_tail_until_equal_or_exhausted",
+        "insert": "append_absent_key_noop_present",
+        "resize": "none",
+        "seed": "none",
+        "equality": "exact_int64"
+      },
+      "deferred": [
+        "complete_operational_body",
+        "compositional_construction",
+        "memory_layout",
+        "backend_realization"
+      ],
+      "realization": {
+        "kind": "deferred"
+      }
+    },
+    {
+      "id": "collected-integer-sequence",
+      "storage": "sequence",
+      "lookup": "linear",
+      "choices": {
+        "insert": "append_all_occurrences",
+        "lookup_order": "increasing_position",
+        "equality": "exact_int64"
+      },
+      "deferred": [
+        "physical_storage",
+        "backend_realization"
+      ],
+      "realization": {
+        "kind": "composed",
+        "definition": "integer-sequence-membership",
+        "bindings": [
+          {
+            "formal": "candidate",
+            "actual": "value"
+          },
+          {
+            "formal": "input",
+            "actual": "store"
+          }
+        ]
+      }
+    }
+  ]
+}

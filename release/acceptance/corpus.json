@@ -1,0 +1,141 @@
+{
+  "vocabulary": "release/library/vocabulary.json",
+  "profile": "release/library/profile.json",
+  "examples": [
+    {
+      "id": "threshold-selection",
+      "source": "release/examples/01-threshold-selection/program.ce",
+      "context": "release/examples/01-threshold-selection/context.json",
+      "origin": "Checkpoint 7 collection.txt, unchanged.",
+      "strategy": ["encounter-order traversal", "strict signed-int64 comparison", "stable retention of qualifying occurrences"],
+      "generated_go": true,
+      "cases": [
+        {"name":"duplicates-and-threshold-equality","inputs":{"input":[4,7,4,8,7],"threshold":4},"result_type":"sequence<int64>","expected":[7,8,7],"boundary":true},
+        {"name":"empty","inputs":{"input":[],"threshold":0},"result_type":"sequence<int64>","expected":[],"boundary":true}
+      ]
+    },
+    {
+      "id": "scalar-transformation",
+      "source": "release/examples/02-scalar-transformation/program.ce",
+      "context": "release/examples/02-scalar-transformation/context.json",
+      "origin": "Checkpoint 17 retained.txt, unchanged.",
+      "strategy": ["filter before transformation", "source-defined integer-double body", "checked signed-int64 addition", "stable append order"],
+      "generated_go": true,
+      "cases": [
+        {"name":"signed-values","inputs":{"input":[3,-2,0],"threshold":-3},"result_type":"sequence<int64>","expected":[6,-4,0],"boundary":false},
+        {"name":"skipped-overflow","inputs":{"input":[9223372036854775807],"threshold":9223372036854775807},"result_type":"sequence<int64>","expected":[],"boundary":true}
+      ],
+      "failures": [
+        {"name":"reached-overflow","inputs":{"input":[9223372036854775807],"threshold":9223372036854775806},"category":"execution_overflow"}
+      ]
+    },
+    {
+      "id": "summation",
+      "source": "release/examples/03-summation/program.ce",
+      "context": "release/examples/03-summation/context.json",
+      "origin": "Checkpoint 9 sum.txt, unchanged.",
+      "strategy": ["zero-initialized private accumulator", "encounter-order traversal", "checked signed-int64 addition", "include duplicates"],
+      "generated_go": true,
+      "cases": [
+        {"name":"duplicates","inputs":{"input":[4,7,4,8,7]},"result_type":"int64","expected":30,"boundary":false},
+        {"name":"empty-is-zero","inputs":{"input":[]},"result_type":"int64","expected":0,"boundary":true},
+        {"name":"maximum-singleton","inputs":{"input":[9223372036854775807]},"result_type":"int64","expected":9223372036854775807,"boundary":true}
+      ],
+      "failures": [
+        {"name":"addition-overflow","inputs":{"input":[9223372036854775807,1,-1]},"category":"execution_overflow"}
+      ]
+    },
+    {
+      "id": "stable-distinct",
+      "source": "release/examples/04-stable-distinct/program.ce",
+      "context": "release/examples/04-stable-distinct/context.json",
+      "origin": "Checkpoint 5 conditional.txt, unchanged.",
+      "strategy": ["encounter-order traversal", "linear membership in the collected prefix", "first-occurrence retention", "copy-on-return ownership"],
+      "generated_go": true,
+      "cases": [
+        {"name":"stable-duplicates","inputs":{"input":[4,7,4,8,7]},"result_type":"sequence<int64>","expected":[4,7,8],"boundary":false},
+        {"name":"empty","inputs":{"input":[]},"result_type":"sequence<int64>","expected":[],"boundary":true}
+      ]
+    },
+    {
+      "id": "binary-lower-bound",
+      "source": "release/examples/05-binary-lower-bound/program.ce",
+      "context": "release/examples/05-binary-lower-bound/context.json",
+      "origin": "Checkpoint 46 lower-bound.txt, unchanged; its ordinary transition bodies are relocated from checkpoint 32.",
+      "strategy": ["half-open interval [first,second)", "checked midpoint arithmetic", "binary interval narrowing", "first position not less than candidate"],
+      "generated_go": true,
+      "cases": [
+        {"name":"duplicate-target","inputs":{"reference":[1,3,3,3,7,9],"candidate":3},"result_type":"int64","expected":1,"boundary":false},
+        {"name":"before-first","inputs":{"reference":[1,3,3,3,7,9],"candidate":0},"result_type":"int64","expected":0,"boundary":true},
+        {"name":"after-last","inputs":{"reference":[1,3,3,3,7,9],"candidate":10},"result_type":"int64","expected":6,"boundary":true},
+        {"name":"empty","inputs":{"reference":[],"candidate":3},"result_type":"int64","expected":0,"boundary":true}
+      ]
+    },
+    {
+      "id": "fifo-graph",
+      "source": "release/examples/06-fifo-graph/program.ce",
+      "context": "release/examples/06-fifo-graph/context.json",
+      "origin": "Checkpoint 36 fifo.txt, unchanged.",
+      "strategy": ["FIFO pending worklist", "admission-time linear discovery", "record before enqueue", "neighbor encounter order"],
+      "generated_go": true,
+      "cases": [
+        {"name":"cyclic-graph","inputs":{"seeds":[0],"adjacency":[[1,2],[3],[3,4],[0],[]]},"result_type":"sequence<int64>","expected":[0,1,2,3,4],"boundary":false},
+        {"name":"empty-seeds","inputs":{"seeds":[],"adjacency":[]},"result_type":"sequence<int64>","expected":[],"boundary":true}
+      ]
+    },
+    {
+      "id": "lifo-graph",
+      "source": "release/examples/07-lifo-graph/program.ce",
+      "context": "release/examples/07-lifo-graph/context.json",
+      "origin": "Checkpoint 36 lifo.txt, unchanged.",
+      "strategy": ["LIFO pending worklist", "admission-time linear discovery", "record before push", "neighbor encounter order", "no recursive-DFS claim"],
+      "generated_go": true,
+      "cases": [
+        {"name":"cyclic-graph","inputs":{"seeds":[0],"adjacency":[[1,2],[3],[3,4],[0],[]]},"result_type":"sequence<int64>","expected":[0,2,4,3,1],"boundary":false},
+        {"name":"empty-seeds","inputs":{"seeds":[],"adjacency":[]},"result_type":"sequence<int64>","expected":[],"boundary":true}
+      ]
+    },
+    {
+      "id": "target-stop-before-expansion",
+      "source": "release/examples/08-target-stop/program.ce",
+      "context": "release/examples/08-target-stop/context.json",
+      "origin": "Checkpoint 37 fifo.txt, unchanged.",
+      "strategy": ["FIFO with admission-time discovery", "append removed value before target test", "stop before target neighbor expansion"],
+      "generated_go": true,
+      "cases": [
+        {"name":"target-three","inputs":{"seeds":[0],"adjacency":[[1,2],[3],[3,4],[0],[]],"target":3},"result_type":"sequence<int64>","expected":[0,1,2,3],"boundary":false},
+        {"name":"initial-target","inputs":{"seeds":[0],"adjacency":[[1]],"target":0},"result_type":"sequence<int64>","expected":[0],"boundary":true},
+        {"name":"target-row-is-not-read","inputs":{"seeds":[0],"adjacency":[[7]],"target":7},"result_type":"sequence<int64>","expected":[0,7],"boundary":true}
+      ],
+      "failures": [
+        {"name":"missing-row-before-absent-target","inputs":{"seeds":[0],"adjacency":[[7]],"target":8},"category":"execution_bounds"}
+      ]
+    },
+    {
+      "id": "fibonacci-tabulation",
+      "source": "release/examples/09-fibonacci/program.ce",
+      "context": "release/examples/09-fibonacci/context.json",
+      "origin": "Checkpoint 42 fibonacci.txt, unchanged.",
+      "strategy": ["two authored seeds", "append-only table", "source-defined recurrence", "checked signed-int64 arithmetic"],
+      "generated_go": true,
+      "budget_probe_case": "length-eight",
+      "cases": [
+        {"name":"length-eight","inputs":{"length":8},"result_type":"sequence<int64>","expected":[0,1,1,2,3,5,8,13],"boundary":false},
+        {"name":"seed-length","inputs":{"length":2},"result_type":"sequence<int64>","expected":[0,1],"boundary":true}
+      ]
+    },
+    {
+      "id": "nonadjacent-optimum",
+      "source": "release/examples/10-nonadjacent/program.ce",
+      "context": "release/examples/10-nonadjacent/context.json",
+      "origin": "Checkpoint 42 nonadjacent.txt, unchanged.",
+      "strategy": ["two zero seeds", "append-only dynamic-programming table", "source-defined max recurrence", "return final table entry"],
+      "generated_go": true,
+      "cases": [
+        {"name":"mixed-positive","inputs":{"length":7,"input":[4,7,4,8,7]},"result_type":"int64","expected":15,"boundary":false},
+        {"name":"empty-problem","inputs":{"length":2,"input":[]},"result_type":"int64","expected":0,"boundary":true},
+        {"name":"all-negative","inputs":{"length":5,"input":[-4,-1,-7]},"result_type":"int64","expected":0,"boundary":true}
+      ]
+    }
+  ]
+}

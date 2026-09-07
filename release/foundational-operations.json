@@ -1,0 +1,58 @@
+{
+  "id": "defdesc2-foundational-operations-v0.1",
+  "implementation_source": "engineering/metadata.go frames",
+  "meaning": "These sealed category/operation frames admit vocabulary declarations. They are compiler relationships and checks, not ordinary source-defined library algorithms.",
+  "frames": [
+    "integer_concept/produce(source:sequence<int64>,result:int64)",
+    "integer_concept/parameterized_produce(parameter:int64,source:sequence<int64>,result:int64)",
+    "aggregation/accumulate_scalar(source:sequence<int64>,result:int64)",
+    "inclusion/include(value:int64)",
+    "sequence_concept/produce(source:sequence<int64>,result:sequence<int64>)",
+    "sequence_concept/parameterized_produce(parameter:int64,source:sequence<int64>,result:sequence<int64>)",
+    "integer_relation/greater_than(left:int64,right:int64,result:boolean)",
+    "retention_reference/sequence(store:sequence<int64>)",
+    "production/produce(source:sequence<int64>,result:sequence<int64>)",
+    "retention/retain(value:int64,store:sequence<int64>)",
+    "absence/absent(value:int64,store:integer_store,result:boolean)",
+    "convention/witness(test:boolean,result:boolean)",
+    "convention/accumulate(value:int64,store:integer_store)",
+    "convention/relative(earlier:occurrence<int64>,later:occurrence<int64>)",
+    "outcome_unary/duplicate_property(source:sequence<int64>,result:boolean)",
+    "outcome_binary/shared_property(first:sequence<int64>,second:sequence<int64>,result:boolean)",
+    "membership_relation/membership(value:int64,store:integer_store,result:boolean)",
+    "membership_noun/membership(value:int64,store:integer_store,result:boolean)",
+    "comparison/equality(left:int64,right:int64,result:boolean)",
+    "equality_relation/equality(left:int64,right:int64,result:boolean)",
+    "traversal/traverse(source:sequence<int64>,current:occurrence<int64>)",
+    "construction/build(source:sequence<int64>,store:integer_store)",
+    "construction/collect(source:sequence<int64>,store:sequence<int64>)",
+    "storage/set(store:set<int64>)",
+    "storage/sequence(store:sequence<int64>)",
+    "store_reference/set(store:set<int64>)",
+    "store_reference/sequence(store:sequence<int64>)",
+    "lookup/linear(value:int64,store:sequence<int64>,result:boolean)",
+    "occurrence/occurrence(current:occurrence<int64>)",
+    "value/value(current:int64)",
+    "values/values(source:sequence<int64>)",
+    "pair_match/pair_match(left:occurrence<int64>,right:occurrence<int64>)",
+    "value_match/value_match(current:int64)",
+    "present/membership(value:int64,store:integer_store,result:boolean)",
+    "update/insert(value:int64,store:integer_store)"
+  ],
+  "bounded_frame_extensions": [
+    "integer concepts may use one unary int64 frame, binary int64 frames, pair-state update frames, sequence-state transition frames, and the documented parameterized variants",
+    "sequence concepts may use the documented parameterized nested-sequence source frame"
+  ],
+  "mechanically_checked_guarantees": [
+    "unique term and definition identities",
+    "supported category/operation and compatible participant role types",
+    "valid canonical forms, aliases, result forms, and overlap restrictions",
+    "ordinary-definition signatures, bindings, access modes, result types, sources, and acyclic dependencies",
+    "exact int64 comparison, checked arithmetic, indexed bounds, semantic budgets, and private-store ownership in resolved execution"
+  ],
+  "trusted_or_deferred": [
+    "vocabulary descriptive contract prose and source-body conformance to it are trusted",
+    "physical storage prose not represented by resolved operations is trusted",
+    "the fixed chained hash-set profile realization is deferred and is neither interpreter nor Go-backend release coverage"
+  ]
+}

@@ -4,13 +4,21 @@ A small deterministic controlled-English compiler and interpreter, implemented i
 Go using only its standard library. Functions obtain meaning from their declared
 bodies. The compiler does not attach behavior to familiar names.
 
-The repository contains two related implementations: the original expression
+The maintained PoC v0.1 release-candidate authoring surface starts at
+[`release/README.md`](release/README.md). Its complete differential acceptance
+command is:
+
+```sh
+go run ./release/acceptance
+```
+
+The repository also contains two related historical implementation surfaces: the original expression
 language under `language/` and the progressively extended engineering composition
 model under `engineering/`. See the [documentation index](docs/README.md) for
 the specifications, chronological checkpoint handoffs, execution notes, and
 historical proposals.
 
-The `examples/` directory contains runnable source programs for the original
+The top-level `examples/` directory contains runnable source programs for the original
 expression-language CLI. Checkpoint-specific prose, metadata, sources, and runtime
 inputs live together under `docs/checkpoints/`; historical designs live under
 `docs/proposals/`.
