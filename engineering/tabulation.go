@@ -15,13 +15,32 @@ func (r *resolver) resolveTabulation(d *rawDocument) error {
 	if err != nil {
 		return err
 	}
-	parameterRole, sourceRole, ok := parameterizedIntegerParticipants(t.recurrence.term)
-	if !ok || t.recurrence.term.Realization == nil {
+	parameterRole, sourceRole, oldFrame := parameterizedIntegerParticipants(t.recurrence.term)
+	externalParameterRole, externalSourceRole, inputRole, externalFrame := externallyParameterizedIntegerParticipants(t.recurrence.term)
+	if (!oldFrame && !externalFrame) || t.recurrence.term.Realization == nil {
 		return &Diagnostic{Category: "type", Message: "tabulation recurrence must consume a sequence source and int64 parameter and return int64", At: t.recurrence.origin}
+	}
+	if oldFrame && t.external != nil {
+		return &Diagnostic{Category: "type", Message: "historical tabulation recurrence does not accept an external source", At: t.external.origin}
+	}
+	var external Reference
+	if externalFrame {
+		if t.external == nil {
+			return &Diagnostic{Category: "participant", Message: "external-source recurrence requires an explicit sequence", At: t.recurrence.origin}
+		}
+		parameterRole, sourceRole = externalParameterRole, externalSourceRole
+		external, err = r.participant(*t.external, "sequence<int64>")
+		if err != nil {
+			return err
+		}
 	}
 
 	root := &Node{Kind: "value_scope", Type: "sequence<int64>", ID: r.id("tabulationScope"), Rule: &Commitment{"copy_on_return", d.origin}, Origins: []Origin{d.origin}}
-	r.out.Outcome = Outcome{Property: "append_only_tabulation", Participants: []Reference{seeds, requested}, Origins: []Origin{d.origin, vo(t.recurrence.term)}}
+	participants := []Reference{seeds, requested}
+	if externalFrame {
+		participants = append(participants, external)
+	}
+	r.out.Outcome = Outcome{Property: "append_only_tabulation", Participants: participants, Origins: []Origin{d.origin, vo(t.recurrence.term)}}
 
 	table, create := r.create("sequence", d.origin)
 	table.Owner = root.ID
@@ -43,7 +62,11 @@ func (r *resolver) resolveTabulation(d *rawDocument) error {
 	branch := unit("branch", d.origin)
 	branch.Test = guard
 
-	instance, err := r.instantiate(*t.recurrence.term.Realization, map[string]Reference{sourceRole: tableRef, parameterRole: lengthRef}, t.recurrence.origin)
+	actuals := map[string]Reference{sourceRole: tableRef, parameterRole: lengthRef}
+	if externalFrame {
+		actuals[inputRole] = external
+	}
+	instance, err := r.instantiate(*t.recurrence.term.Realization, actuals, t.recurrence.origin)
 	if err != nil {
 		return err
 	}

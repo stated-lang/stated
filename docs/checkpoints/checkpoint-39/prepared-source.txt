@@ -1,0 +1,1 @@
+First compute a copy of the input sequence. Then Build a table from the seed values in encounter order. Until its length reaches the requested length, extend it using nonadjacent continuation over that copy. Return the completed table.

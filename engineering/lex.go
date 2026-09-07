@@ -133,6 +133,7 @@ type rawTabulation struct {
 	seeds      rawRef
 	length     rawRef
 	recurrence termUse
+	external   *rawRef
 	origin     Origin
 }
 
@@ -653,8 +654,7 @@ func (p *parser) document() (*rawDocument, error) {
 		}
 		var matches []match
 		for _, term := range p.v.Terms {
-			_, _, ok := parameterizedIntegerParticipants(term)
-			if !ok {
+			if term.Category != "integer_concept" {
 				continue
 			}
 			for _, form := range term.Forms {
@@ -676,11 +676,23 @@ func (p *parser) document() (*rawDocument, error) {
 		} else {
 			p.pos = matches[0].end
 			t.recurrence = termUse{matches[0].term, p.span(recurrenceStart)}
+			_, _, _, external := externallyParameterizedIntegerParticipants(matches[0].term)
+			if external {
+				p.need("over")
+				source := p.sequenceRef(false)
+				t.external = &source
+			} else if p.eat("over") {
+				source := p.sequenceRef(false)
+				t.external = &source
+			}
 		}
 		p.need(". Return the completed table.")
 		t.origin = p.span(start)
 		d.tabulation, d.origin = t, t.origin
 		d.inputs = []rawRef{t.seeds, t.length}
+		if t.external != nil {
+			d.inputs = append(d.inputs, *t.external)
+		}
 		if p.err == nil && p.tokens[p.pos].text != "<eof>" && !(p.boundary == "otherwise" && p.matches("Otherwise")) {
 			p.fail("syntax", "unrecognized trailing material", p.tokens[p.pos].text, p.at())
 		}

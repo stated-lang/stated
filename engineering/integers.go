@@ -58,6 +58,26 @@ func parameterizedIntegerParticipants(t Term) (string, string, bool) {
 	return "parameter", "source", true
 }
 
+// externallyParameterizedIntegerParticipants is the one bounded extension of
+// the tabulation recurrence frame. It adds a distinct read-only problem input;
+// semantic role names, not declaration order or phrase spelling, map values.
+func externallyParameterizedIntegerParticipants(t Term) (string, string, string, bool) {
+	if t.Category != "integer_concept" || t.Operation != "parameterized_produce" || len(t.Participants) != 4 {
+		return "", "", "", false
+	}
+	roles := map[string]string{}
+	for _, participant := range t.Participants {
+		if _, duplicate := roles[participant.Name]; duplicate {
+			return "", "", "", false
+		}
+		roles[participant.Name] = participant.Type
+	}
+	if roles["parameter"] != "int64" || roles["source"] != "sequence<int64>" || roles["input"] != "sequence<int64>" || roles["result"] != "int64" {
+		return "", "", "", false
+	}
+	return "parameter", "source", "input", true
+}
+
 // stateTransitionParticipant recognizes the two bounded unary state -> state
 // frames.
 // The role name is metadata, not vocabulary spelling or an assumed formal ID.

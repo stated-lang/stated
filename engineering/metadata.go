@@ -227,6 +227,9 @@ func validate(v Vocabulary, p Profile, c Context) error {
 		if _, _, _, parameterized := parameterizedSequenceParticipants(t); parameterized {
 			ok, matchesFrame = true, true
 		}
+		if _, _, _, external := externallyParameterizedIntegerParticipants(t); external {
+			ok, matchesFrame = true, true
+		}
 		// Integer concepts retain their historical integer shapes and admit one
 		// bounded pair-state update frame for accumulation.
 		if t.Category == "integer_concept" && t.Operation == "produce" {
@@ -267,7 +270,13 @@ func validate(v Vocabulary, p Profile, c Context) error {
 			}
 			for _, old := range forms[t.Category] {
 				if norm == old || strings.HasPrefix(norm, old+" ") || strings.HasPrefix(old, norm+" ") {
-					return metadataError(path, "overlapping forms in grammatical category")
+					// Integer concepts are candidate declarations in scalar and
+					// recurrence positions. Preserve their collisions for the parser's
+					// ambiguity-before-type diagnostic instead of rejecting metadata
+					// before the use site is known.
+					if t.Category != "integer_concept" {
+						return metadataError(path, "overlapping forms in grammatical category")
+					}
 				}
 			}
 			forms[t.Category] = append(forms[t.Category], norm)

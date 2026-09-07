@@ -163,6 +163,16 @@ func newDefinitionLibrary(v Vocabulary, p Profile) (*definitionLibrary, error) {
 						}
 					}
 				}
+				if _, _, _, external := externallyParameterizedIntegerParticipants(term); external {
+					if len(d.Participants) != 3 || d.Result != "int64" {
+						return nil, definitionError("definition_type", d.ID, "external-source recurrence requires three formals and an int64 result")
+					}
+					for _, formal := range d.Participants {
+						if formal.Access != "read_only" {
+							return nil, definitionError("definition_type", d.ID, "external-source recurrence requires read-only formals")
+						}
+					}
+				}
 				if _, sourceType, _, parameterized := parameterizedSequenceParticipants(term); parameterized && sourceType == "sequence<sequence<int64>>" {
 					if len(d.Participants) != 2 || d.Result != "sequence<int64>" {
 						return nil, definitionError("definition_type", d.ID, "parameterized sequence concept requires two formals and a sequence<int64> result")
