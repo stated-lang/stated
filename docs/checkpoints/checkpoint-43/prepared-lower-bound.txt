@@ -1,0 +1,1 @@
+First compute a copy of the reference sequence. Then collect the input values in encounter order into a fresh sequence. Retain every occurrence. Replace each retained value with the lower-bound position of that value in that copy before appending it.

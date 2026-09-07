@@ -908,33 +908,27 @@ func (r *resolver) resolveScalarExpressionWithState(x *rawScalar, current, state
 			if x.sequence == nil {
 				return nil, &Diagnostic{Category: "syntax", Message: "parameterized integer concept requires a sequence source", At: x.origin}
 			}
-			if x.sequence.expr != nil && (x.sequence.expr.concept != nil || x.sequence.expr.construction) {
-				return nil, &Diagnostic{Category: "type", Message: "parameterized integer concept source must be an existing sequence reference; prepare computed sequence expressions first", At: x.sequence.origin}
-			}
-			source, err := r.participant(*x.sequence, "sequence<int64>")
-			if err != nil {
-				return nil, err
-			}
 			binder := Binder{ID: r.id("integerParameter"), Type: "int64", Origin: x.operand.origin}
 			actual := Reference{ID: binder.ID, Type: "int64", Origin: x.operand.origin}
-			instance, err := r.instantiate(*x.concept.term.Realization, map[string]Reference{parameterRole: actual, sourceRole: source}, x.concept.origin)
+			consumer, err := r.consumeSequenceAtScalar(*x.sequence, func(source Reference, _ bool) (*Node, error) {
+				instance, instantiateErr := r.instantiate(*x.concept.term.Realization, map[string]Reference{parameterRole: actual, sourceRole: source}, x.concept.origin)
+				if instantiateErr != nil {
+					return nil, instantiateErr
+				}
+				instance.Origins = append(instance.Origins, vo(x.concept.term))
+				return instance, nil
+			})
 			if err != nil {
 				return nil, err
 			}
-			instance.Origins = append(instance.Origins, vo(x.concept.term))
-			return r.consumeResult(parameter, binder, instance, x.origin)
+			return r.consumeResult(parameter, binder, consumer, x.origin)
 		}
 	}
 	if x.sequence != nil {
-		if x.sequence.expr != nil && (x.sequence.expr.concept != nil || x.sequence.expr.construction) {
-			return nil, &Diagnostic{Category: "type", Message: x.observation + " sequence source must be an existing sequence reference; prepare computed sequence expressions first", At: x.sequence.origin}
-		}
-		source, err := r.participant(*x.sequence, "sequence<int64>")
-		if err != nil {
-			return nil, err
-		}
 		if x.observation == "length" {
-			return &Node{Kind: "sequence_length", Type: "int64", ID: r.id("sequenceLength"), Source: &source, Rule: &Commitment{"stored_sequence_length", x.origin}, Origins: []Origin{x.origin}}, nil
+			return r.consumeSequenceAtScalar(*x.sequence, func(source Reference, _ bool) (*Node, error) {
+				return &Node{Kind: "sequence_length", Type: "int64", ID: r.id("sequenceLength"), Source: &source, Rule: &Commitment{"stored_sequence_length", x.origin}, Origins: []Origin{x.origin}}, nil
+			})
 		}
 		position, err := r.resolveScalarExpressionWithState(x.operand, current, state)
 		if err != nil {
@@ -943,7 +937,24 @@ func (r *resolver) resolveScalarExpressionWithState(x *rawScalar, current, state
 		if position.Type != "int64" {
 			return nil, &Diagnostic{Category: "type", Message: "indexed-read position must return int64", At: x.operand.origin}
 		}
-		return &Node{Kind: "indexed_read", Type: "int64", ID: r.id("indexedRead"), Source: &source, Items: []*Node{position}, Rule: &Commitment{"zero_based_checked_read", x.origin}, Origins: []Origin{x.origin}}, nil
+		var positionBinder *Binder
+		consumer, err := r.consumeSequenceAtScalar(*x.sequence, func(source Reference, produced bool) (*Node, error) {
+			positionNode := position
+			if produced {
+				binder := Binder{ID: r.id("indexedPosition"), Type: "int64", Origin: x.operand.origin}
+				positionBinder = &binder
+				positionRef := Reference{ID: binder.ID, Type: "int64", Origin: x.operand.origin}
+				positionNode = &Node{Kind: "return_integer", Type: "int64", Source: &positionRef, Origins: []Origin{x.operand.origin}}
+			}
+			return &Node{Kind: "indexed_read", Type: "int64", ID: r.id("indexedRead"), Source: &source, Items: []*Node{positionNode}, Rule: &Commitment{"zero_based_checked_read", x.origin}, Origins: []Origin{x.origin}}, nil
+		})
+		if err != nil {
+			return nil, err
+		}
+		if positionBinder == nil {
+			return consumer, nil
+		}
+		return r.consumeResult(position, *positionBinder, consumer, x.origin)
 	}
 	if x.pair {
 		first, err := r.resolveScalarExpressionWithState(x.left, current, state)

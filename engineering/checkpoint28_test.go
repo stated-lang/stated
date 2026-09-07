@@ -249,7 +249,6 @@ func TestCheckpoint28DiagnosticsAndRenaming(t *testing.T) {
 		{"First compute the threshold.", "syntax"},
 		{"If the threshold is greater than the cutoff, First compute the sum of the threshold and one using checked addition. Then count the input values in encounter order. Include every occurrence. Otherwise, count the input values in encounter order. Include each value only when it is greater than that computed value.", "reference"},
 		{"If the threshold is greater than the cutoff, If the threshold is greater than the cutoff, count the input values in encounter order. Include every occurrence. Otherwise, count the input values in encounter order. Include every occurrence. Otherwise, count the input values in encounter order. Include every occurrence.", "syntax"},
-		{"If the value at position one in a copy of the reference sequence is greater than the cutoff, " + strings.SplitN(conditionalInteger, ", ", 2)[1], "type"},
 	} {
 		c, v, p := checkpoint28Config(t, true)
 		_, err := Compile(tc.source, c, v, p)

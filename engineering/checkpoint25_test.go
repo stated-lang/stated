@@ -376,7 +376,6 @@ func TestCheckpoint25LocalDiagnosticsAndMetadataRoles(t *testing.T) {
 		{strings.Replace(indexedFinal25, "the reference sequence", "the limit", 1), "type"},
 		{strings.Replace(indexedFinal25, "the reference sequence", "the initial pair", 1), "type"},
 		{strings.Replace(indexedFinal25, "indexed advancement", "doubling", 1), "type"},
-		{strings.Replace(indexedFinal25, "the reference sequence", "a copy of the reference sequence", 1), "type"},
 		{indexedFinal25 + " trailing", "syntax"},
 	}
 	for _, tc := range cases {

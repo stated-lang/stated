@@ -449,7 +449,6 @@ func TestCheckpoint27DiagnosticsAndConditionalScope(t *testing.T) {
 		{strings.Replace(conditionalInteger, "the threshold", "the initial pair", 1), "type"},
 		{strings.Replace(conditionalInteger, "the threshold", "the reference sequence", 1), "type"},
 		{"If the missing value is greater than the cutoff, " + strings.SplitN(conditionalInteger, ", ", 2)[1], "reference"},
-		{"If the value at position one in a copy of the reference sequence is greater than the cutoff, " + strings.SplitN(conditionalInteger, ", ", 2)[1], "type"},
 		{"If the threshold is greater than, " + strings.SplitN(conditionalInteger, ", ", 2)[1], "reference"},
 		{conditionalInteger + " trailing", "syntax"},
 		{"If the threshold is greater than the cutoff, count the input values in encounter order. Include every occurrence. Otherwise, collect the input values in encounter order into a fresh sequence. Retain every occurrence.", "type"},

@@ -433,6 +433,28 @@ func (r *resolver) bindSequences(bindings []sequenceBinding, consumer *Node) (*N
 	}
 	return consumer, nil
 }
+
+// consumeSequenceAtScalar completes every producer introduced while resolving
+// one sequence expression immediately around its scalar consumer. Existing
+// references introduce no bindings and therefore retain their historical node
+// shape and execution cost. The callback is told whether production is local so
+// an earlier scalar operand can be completed outside that production boundary.
+func (r *resolver) consumeSequenceAtScalar(raw rawRef, consumer func(Reference, bool) (*Node, error)) (*Node, error) {
+	outer := r.sequenceBindings
+	r.sequenceBindings = nil
+	defer func() { r.sequenceBindings = outer }()
+
+	source, err := r.participant(raw, "sequence<int64>")
+	if err != nil {
+		return nil, err
+	}
+	local := r.sequenceBindings
+	node, err := consumer(source, len(local) != 0)
+	if err != nil {
+		return nil, err
+	}
+	return r.bindSequences(local, node)
+}
 func (r *resolver) finishSequenceActivity(seq *Node, start int) error {
 	if len(r.sequenceBindings) == 0 {
 		return nil

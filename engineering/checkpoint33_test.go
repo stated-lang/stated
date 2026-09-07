@@ -283,7 +283,6 @@ func TestCheckpoint33Diagnostics(t *testing.T) {
 		{"First compute the lower-bound position of the candidate in." + suffix, "reference"},
 		{"First compute the lower-bound position of the reference sequence in the reference sequence." + suffix, "type"},
 		{"First compute the lower-bound position of the candidate in the candidate." + suffix, "type"},
-		{"First compute the lower-bound position of the candidate in the distinct values of the reference sequence." + suffix, "type"},
 		{"First compute the lower-bound position of the candidate in the reference sequence trailing." + suffix, "syntax"},
 	} {
 		c, v, p := checkpoint33Config(t)

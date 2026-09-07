@@ -1,0 +1,1 @@
+Collect the input values in encounter order into a fresh sequence. Retain each value only when it is greater than the threshold. Replace each retained value with the value at position that value in the sequence consisting of the doubled value of the initial value before appending it.

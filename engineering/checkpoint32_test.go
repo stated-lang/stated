@@ -327,7 +327,6 @@ func TestCheckpoint32DiagnosticsAndScope(t *testing.T) {
 	cases := []struct{ source, category string }{
 		{"First compute the length of the candidate." + suffix, "type"},
 		{"First compute the length of the missing sequence." + suffix, "reference"},
-		{"First compute the length of the distinct values of the reference sequence." + suffix, "type"},
 		{"First compute the length of." + suffix, "reference"},
 		{"First compute the length of the reference sequence trailing." + suffix, "syntax"},
 	}
