@@ -167,11 +167,13 @@ type rawDocument struct {
 // recurrence term supplies behavior through its ordinary definition; its
 // vocabulary identity is never interpreted by the resolver or evaluator.
 type rawTabulation struct {
-	seeds      rawRef
-	length     rawRef
-	recurrence termUse
-	external   *rawRef
-	origin     Origin
+	seeds            rawRef
+	length           rawRef
+	recurrence       termUse
+	external         *rawRef
+	finalObservation *rawScalar
+	tableDeclaration Origin
+	origin           Origin
 }
 
 // rawWorklist retains the grammatical relationships needed by lowering. In
@@ -247,6 +249,15 @@ type parser struct {
 	preparations []rawPreparation
 	boundary     string
 	choiceDepth  int
+	scoped       []scopedSequenceDeclaration
+}
+
+// scopedSequenceDeclaration is a construction-owned lexical declaration. It
+// participates in ordinary sequence-reference ambiguity but is neither a
+// context input nor globally visible vocabulary.
+type scopedSequenceDeclaration struct {
+	id, form, scope string
+	origin          Origin
 }
 
 type rawPreparation struct {
@@ -669,6 +680,7 @@ func (p *parser) document() (*rawDocument, error) {
 	start := p.pos
 	if p.eat("Build a table from") {
 		t := &rawTabulation{}
+		t.tableDeclaration = p.span(start)
 		t.seeds = p.sequenceRef(false)
 		p.need("values in encounter order. Until its length reaches")
 		t.length = p.scalarRef()
@@ -696,7 +708,17 @@ func (p *parser) document() (*rawDocument, error) {
 				t.external = &source
 			}
 		}
-		p.need(". Return the completed table.")
+		p.need(".")
+		if p.eat("Return the completed table.") {
+			// Preserve the historical whole-table clause as structural grammar.
+		} else {
+			p.need("Return")
+			declaration := scopedSequenceDeclaration{id: "completed-table", form: "the completed table", scope: "tabulation", origin: t.tableDeclaration}
+			p.scoped = append(p.scoped, declaration)
+			t.finalObservation = p.scalarExpression(false)
+			p.scoped = p.scoped[:len(p.scoped)-1]
+			p.need(".")
+		}
 		t.origin = p.span(start)
 		d.tabulation, d.origin = t, t.origin
 		d.inputs = []rawRef{t.seeds, t.length}

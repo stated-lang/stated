@@ -95,6 +95,12 @@ func (p *parser) sequenceRef(group bool) rawRef {
 			}
 		}
 	}
+	for _, declaration := range p.scoped {
+		p.pos = start
+		if p.eat(declaration.form) {
+			choices = append(choices, choice{ref: rawRef{text: declaration.form, origin: p.span(start), scope: declaration.scope}, end: p.pos})
+		}
+	}
 	// Every prepared result remains a lexical candidate in every declaration
 	// position. Type is diagnosed later and never used to break ambiguity.
 	for i, prep := range p.preparations {
@@ -172,6 +178,13 @@ func (p *parser) sequenceRef(group bool) rawRef {
 				d.Candidates = append(d.Candidates, Candidate{ID: prep.diagnosticID, Declaration: prep.resultOrigin})
 			case len(candidate.ref.ids) == 1:
 				d.Candidates = append(d.Candidates, Candidate{ID: candidate.ref.ids[0], Declaration: Origin{Kind: "context", Path: "inputs." + candidate.ref.ids[0]}})
+			case candidate.ref.scope != "":
+				for _, declaration := range p.scoped {
+					if declaration.scope == candidate.ref.scope && declaration.form == candidate.ref.text {
+						d.Candidates = append(d.Candidates, Candidate{ID: declaration.id, Declaration: declaration.origin})
+						break
+					}
+				}
 			case candidate.concept != nil:
 				d.Candidates = append(d.Candidates, Candidate{ID: candidate.concept.term.ID, Declaration: vo(candidate.concept.term)})
 			}
@@ -229,6 +242,17 @@ func (r *resolver) exposeCompletedSequence(raw rawRef, ref Reference) {
 }
 
 func (r *resolver) participant(raw rawRef, want string) (Reference, error) {
+	if raw.scope != "" {
+		ref, ok := r.scopedSequences[raw.scope]
+		if !ok {
+			return Reference{}, &Diagnostic{Category: "scope", Message: "scoped sequence reference is not available here", Reference: raw.text, At: raw.origin}
+		}
+		if ref.Type != want {
+			return Reference{}, &Diagnostic{Category: "type", Message: "selected " + ref.Type + " scoped result cannot supply " + want, Reference: raw.text, At: raw.origin}
+		}
+		ref.Origin = raw.origin
+		return ref, nil
+	}
 	if raw.expr == nil {
 		if want == "int64" {
 			return r.scalar(raw)

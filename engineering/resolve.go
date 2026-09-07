@@ -14,6 +14,7 @@ type resolver struct {
 	maintained       []*Store
 	library          *definitionLibrary
 	prepared         []resolvedPreparation
+	scopedSequences  map[string]Reference
 }
 
 type resolvedPreparation struct {

@@ -1,0 +1,1 @@
+Build a table from the seed values in encounter order. Until its length reaches the requested length, extend it using nonadjacent continuation over the input sequence. Return the value at position the difference of the length of the completed table and one using checked subtraction in the completed table.

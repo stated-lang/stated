@@ -35,12 +35,19 @@ func (r *resolver) resolveTabulation(d *rawDocument) error {
 		}
 	}
 
-	root := &Node{Kind: "value_scope", Type: "sequence<int64>", ID: r.id("tabulationScope"), Rule: &Commitment{"copy_on_return", d.origin}, Origins: []Origin{d.origin}}
+	resultType, property := "sequence<int64>", "append_only_tabulation"
+	if t.finalObservation != nil {
+		resultType, property = "int64", "tabulation_final_observation"
+	}
+	root := &Node{Kind: "value_scope", Type: resultType, ID: r.id("tabulationScope"), Rule: &Commitment{"copy_on_return", d.origin}, Origins: []Origin{d.origin}}
+	if t.finalObservation != nil {
+		root.Rule = &Commitment{"copy_value", d.origin}
+	}
 	participants := []Reference{seeds, requested}
 	if externalFrame {
 		participants = append(participants, external)
 	}
-	r.out.Outcome = Outcome{Property: "append_only_tabulation", Participants: participants, Origins: []Origin{d.origin, vo(t.recurrence.term)}}
+	r.out.Outcome = Outcome{Property: property, Participants: participants, Origins: []Origin{d.origin, vo(t.recurrence.term)}}
 
 	table, create := r.create("sequence", d.origin)
 	table.Owner = root.ID
@@ -88,7 +95,33 @@ func (r *resolver) resolveTabulation(d *rawDocument) error {
 	}
 	repeat.Items = []*Node{guarded}
 
-	ret := &Node{Kind: "return_value", Type: "sequence<int64>", Source: &tableRef, Rule: &Commitment{"copy_on_return", d.origin}, Origins: []Origin{d.origin}}
+	var ret *Node
+	if t.finalObservation == nil {
+		ret = &Node{Kind: "return_value", Type: "sequence<int64>", Source: &tableRef, Rule: &Commitment{"copy_on_return", d.origin}, Origins: []Origin{d.origin}}
+	} else {
+		outerBindings := r.sequenceBindings
+		r.sequenceBindings = nil
+		outerScoped := r.scopedSequences
+		r.scopedSequences = map[string]Reference{"tabulation": tableRef}
+		observation, observationErr := r.resolveObservation(t.finalObservation, nil, "final", "tabulation")
+		r.scopedSequences = outerScoped
+		if observationErr != nil {
+			r.sequenceBindings = outerBindings
+			return observationErr
+		}
+		ret, err = r.consumeObservation(observation, t.finalObservation.origin, func(observed Reference) *Node {
+			return &Node{Kind: "return_integer", Type: "int64", Source: &observed, Origins: []Origin{t.finalObservation.origin}}
+		})
+		if err != nil {
+			r.sequenceBindings = outerBindings
+			return err
+		}
+		ret, err = r.bindSequences(r.sequenceBindings, ret)
+		r.sequenceBindings = outerBindings
+		if err != nil {
+			return err
+		}
+	}
 	root.Items = []*Node{create, copySeeds, repeat, ret}
 	r.out.Body, err = r.bindSequences(r.sequenceBindings, root)
 	if err != nil {

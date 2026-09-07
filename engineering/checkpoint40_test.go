@@ -187,16 +187,32 @@ func TestCheckpoint40InlineOperandPreparationBranchesAndUnusedCollision(t *testi
 }
 
 func TestCheckpoint40OneDeclarationMultipleFormsIsOneCandidate(t *testing.T) {
-	c, v, p := checkpoint16Config(t)
-	term := *checkpoint40Term(t, &v, "doubled-value")
-	term.ID = "checkpoint40-aliased-value"
-	term.Canonical = "the aliased value of"
-	term.Forms = []string{"the aliased value of", "the aliased value"}
-	v.Terms = append(v.Terms, term)
-	v.Sources["quadruple.txt"] = "Return the aliased value of the input value."
-	composition, err := Compile(quadruplingCollection, c, v, p)
-	if err != nil || composition == nil {
-		t.Fatalf("one declaration aliases = %v", err)
+	for _, tc := range []struct {
+		name, first, second, category string
+	}{
+		{"complete form first", "the aliased value of", "the aliased value", ""},
+		{"prefix form first", "the aliased value", "the aliased value of", "reference"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, v, p := checkpoint16Config(t)
+			term := *checkpoint40Term(t, &v, "doubled-value")
+			term.ID = "checkpoint40-aliased-value"
+			term.Canonical = "the aliased value of"
+			term.Forms = []string{tc.first, tc.second}
+			v.Terms = append(v.Terms, term)
+			v.Sources["quadruple.txt"] = "Return the aliased value of the input value."
+			composition, err := Compile(quadruplingCollection, c, v, p)
+			if tc.category == "" {
+				if err != nil || composition == nil {
+					t.Fatalf("one declaration aliases = %v", err)
+				}
+				return
+			}
+			var diagnostic *Diagnostic
+			if !errors.As(err, &diagnostic) || diagnostic.Category != tc.category || composition != nil {
+				t.Fatalf("prefix-first aliases = %#v", err)
+			}
+		})
 	}
 }
 

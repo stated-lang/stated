@@ -1,0 +1,1 @@
+Build a table from the seed values in encounter order. Until its length reaches the requested length, extend it using position addition. Return the length of the completed table.

@@ -40,6 +40,12 @@ one declaration are aliases of one identity and yield one candidate. For that
 already-selected declaration, vocabulary form order retains the historical
 token-boundary convention.
 
+Concretely, one declaration whose forms are ordered `the aliased value of`,
+then `the aliased value` accepts the complete phrase. Reversing those forms
+selects the prefix at the historical token boundary, leaving `of` to produce a
+reference diagnostic. The two forms still name one declaration rather than an
+ambiguity. Checkpoint 41 preserves this ordering rule unchanged.
+
 Valid overlapping declarations may coexist unused. Malformed metadata,
 realizations, missing definitions, invalid roles/bindings, source errors, and
 definition cycles are still checked globally and independently of use-site
