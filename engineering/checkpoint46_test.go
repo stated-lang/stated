@@ -9,6 +9,7 @@ import (
 	"math"
 	"math/rand"
 	"reflect"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -128,15 +129,41 @@ func TestCheckpoint46PairIOCheckedDivisionAndAtomicStructure(t *testing.T) {
 	}
 
 	search := compile32(t, directLowerBound32, nil)
+	var replacement *Node
+	visitNodes(search.Body, func(n *Node) {
+		if n.Kind == "replace_accumulator" {
+			if replacement != nil {
+				t.Fatal("expected one accumulator replacement node")
+			}
+			replacement = n
+		}
+	})
+	if replacement == nil || replacement.Source == nil || replacement.Right == nil {
+		t.Fatal("resolved accumulator replacement is incomplete")
+	}
 	source, err := CompileGo(search)
 	if err != nil {
 		t.Fatal(err)
 	}
-	f, err := goparser.ParseFile(gotoken.NewFileSet(), "main.go", source, 0)
+	f, err := goparser.ParseFile(gotoken.NewFileSet(), "main.go", source, goparser.ParseComments)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var pairLiterals, completedPairLiterals, pairTemporaries, directAssignments, labeledBreaks, executableMaps, functionLists int
+	bindingNames := map[string]string{}
+	bindingComment := regexp.MustCompile(`binding (.+) -> ([[:alnum:]_]+)$`)
+	for _, group := range f.Comments {
+		for _, comment := range group.List {
+			if match := bindingComment.FindStringSubmatch(strings.TrimSpace(strings.TrimPrefix(comment.Text, "//"))); match != nil {
+				bindingNames[match[1]] = match[2]
+			}
+		}
+	}
+	accumulatorName, accumulatorOK := bindingNames[replacement.Source.ID]
+	completedName, completedOK := bindingNames[replacement.Right.ID]
+	if !accumulatorOK || !completedOK {
+		t.Fatalf("missing static names for replacement %s <- %s: %#v", replacement.Source.ID, replacement.Right.ID, bindingNames)
+	}
+	var pairLiterals, completedPairLiterals, pairTemporaries, accumulatorReplacements, labeledBreaks, executableMaps, functionLists int
 	ast.Inspect(f, func(node ast.Node) bool {
 		switch n := node.(type) {
 		case *ast.CompositeLit:
@@ -165,10 +192,10 @@ func TestCheckpoint46PairIOCheckedDivisionAndAtomicStructure(t *testing.T) {
 			}
 		case *ast.AssignStmt:
 			if n.Tok == gotoken.ASSIGN && len(n.Lhs) == 1 && len(n.Rhs) == 1 {
-				_, left := n.Lhs[0].(*ast.Ident)
-				_, right := n.Rhs[0].(*ast.Ident)
-				if left && right {
-					directAssignments++
+				left, leftOK := n.Lhs[0].(*ast.Ident)
+				right, rightOK := n.Rhs[0].(*ast.Ident)
+				if leftOK && rightOK && left.Name == accumulatorName && right.Name == completedName {
+					accumulatorReplacements++
 				}
 			}
 		case *ast.BranchStmt:
@@ -196,8 +223,8 @@ func TestCheckpoint46PairIOCheckedDivisionAndAtomicStructure(t *testing.T) {
 		return true
 	})
 	text := string(source)
-	if pairLiterals < 2 || completedPairLiterals < 2 || pairTemporaries == 0 || directAssignments == 0 || labeledBreaks == 0 || executableMaps != 0 || functionLists != 0 || !strings.Contains(text, "direct atomic accumulator replacement") || strings.Contains(text, "map[string]cell") || strings.Contains(text, "evalItems(") {
-		t.Fatalf("static structure pairs=%d completed=%d temporaries=%d assignments=%d breaks=%d maps=%d function-lists=%d", pairLiterals, completedPairLiterals, pairTemporaries, directAssignments, labeledBreaks, executableMaps, functionLists)
+	if pairLiterals < 2 || completedPairLiterals < 2 || pairTemporaries == 0 || accumulatorReplacements != 1 || labeledBreaks == 0 || executableMaps != 0 || functionLists != 0 || !strings.Contains(text, "direct atomic accumulator replacement") || strings.Contains(text, "map[string]cell") || strings.Contains(text, "evalItems(") {
+		t.Fatalf("static structure pairs=%d completed=%d temporaries=%d accumulator-replacements=%d breaks=%d maps=%d function-lists=%d", pairLiterals, completedPairLiterals, pairTemporaries, accumulatorReplacements, labeledBreaks, executableMaps, functionLists)
 	}
 }
 

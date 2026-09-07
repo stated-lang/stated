@@ -173,7 +173,7 @@ func TestCheckpoint44DeterminismAndWholeTreeRejection(t *testing.T) {
 		t.Fatal("generated source contains repository or interpreter dispatch")
 	}
 	unsupportedInput := *c
-	unsupportedInput.Inputs = append(append([]Input(nil), c.Inputs...), Input{ID: "rows", Type: "sequence<sequence<int64>>"})
+	unsupportedInput.Inputs = append(append([]Input(nil), c.Inputs...), Input{ID: "rows", Type: "sequence<sequence<sequence<int64>>>"})
 	generated, err = CompileGo(&unsupportedInput)
 	if !errors.As(err, &d) || d.Category != "backend_unsupported" || d.Reference != "inputs[1]" || len(generated) != 0 {
 		t.Fatalf("unsupported input preflight = %q %#v", generated, err)

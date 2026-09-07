@@ -6,8 +6,8 @@ This index separates current entry points, historical checkpoint records, and de
 
 - [README](../README.md) — project overview, commands, and public entry points.
 - [Checkpoint 1 language specification](checkpoints/checkpoint-1/SPEC.md) — grammar and behavior of the original expression language.
-- [Latest checkpoint](checkpoints/checkpoint-42/CHECKPOINT-42.md) — immutable sequence construction from scalar expressions.
-- [Latest execution evidence](checkpoints/checkpoint-42/EXECUTION.md) — checkpoint 42 runtime and verification coverage.
+- [Latest checkpoint](checkpoints/checkpoint-47/CHECKPOINT-47.md) — standalone Go lowering for existing FIFO/LIFO graph worklists.
+- [Latest execution evidence](checkpoints/checkpoint-47/EXECUTION.md) — checkpoint 47 differential, ownership, and structural coverage.
 
 ## Checkpoint history
 
@@ -56,6 +56,11 @@ This index separates current entry points, historical checkpoint records, and de
 | 40 | [Checkpoint 40](checkpoints/checkpoint-40/CHECKPOINT-40.md) | [Execution](checkpoints/checkpoint-40/EXECUTION.md) |
 | 41 | [Checkpoint 41](checkpoints/checkpoint-41/CHECKPOINT-41.md) | [Execution](checkpoints/checkpoint-41/EXECUTION.md) |
 | 42 | [Checkpoint 42](checkpoints/checkpoint-42/CHECKPOINT-42.md) | [Execution](checkpoints/checkpoint-42/EXECUTION.md) |
+| 43 | [Checkpoint 43](checkpoints/checkpoint-43/CHECKPOINT-43.md) | [Execution](checkpoints/checkpoint-43/EXECUTION.md) |
+| 44 | [Checkpoint 44](checkpoints/checkpoint-44/CHECKPOINT-44.md) | [Execution](checkpoints/checkpoint-44/EXECUTION.md) |
+| 45 | [Checkpoint 45](checkpoints/checkpoint-45/CHECKPOINT-45.md) | [Execution](checkpoints/checkpoint-45/EXECUTION.md) |
+| 46 | [Checkpoint 46](checkpoints/checkpoint-46/CHECKPOINT-46.md) | [Execution](checkpoints/checkpoint-46/EXECUTION.md) |
+| 47 | [Checkpoint 47](checkpoints/checkpoint-47/CHECKPOINT-47.md) | [Execution](checkpoints/checkpoint-47/EXECUTION.md) |
 
 ## Proposals and reviews
 

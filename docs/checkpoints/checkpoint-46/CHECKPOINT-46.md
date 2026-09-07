@@ -26,11 +26,12 @@ toward zero without floating point.
 
 Pair JSON is exactly a two-element array of signed 64-bit integers. Nulls,
 fractions, wrong-length arrays, and out-of-range components are rejected.
-Sequences of pairs, nested pairs, generic tuples, worklists, and nested
-sequences remain outside the backend.
+Sequences of pairs, nested pairs, and generic tuples remain outside the
+backend. Checkpoint 47 subsequently adds the existing FIFO/LIFO worklist and
+read-only nested-integer-sequence graph shapes without changing pair lowering.
 
 Structural tests parse emitted Go and require typed pair composite literals,
-direct assignments, and labeled breaks. They also reject interpreter-like
-frames, executable binding maps, and scheduling helpers; the JSON input map is
-retained solely for input decoding.
-
+identify the actual accumulator replacement and its completed source binding,
+and require exactly one direct assignment between those names. They also reject
+interpreter-like frames, executable binding maps, and scheduling helpers; the
+JSON input map is retained solely for input decoding.
