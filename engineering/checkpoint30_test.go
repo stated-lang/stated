@@ -331,7 +331,10 @@ func TestCheckpoint30DiagnosticsPreflightAndAtomicFailure(t *testing.T) {
 	for _, candidate := range ambiguity.Candidates {
 		candidateIDs = append(candidateIDs, candidate.ID)
 	}
-	if !reflect.DeepEqual(candidateIDs, []string{"sequence-number", "preparation1:scalar-expression", "preparation2:scalar-expression"}) {
+	// Definition bodies are validated before the requested outer body. The new
+	// integer-concept collision therefore exposes the ambiguity in the existing
+	// prepared-filter definition as soon as that source uses the colliding phrase.
+	if !reflect.DeepEqual(candidateIDs, []string{"preparation1:scalar-expression", "sequence-number"}) {
 		t.Fatalf("cross-family candidates = %v", candidateIDs)
 	}
 

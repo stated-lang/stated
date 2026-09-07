@@ -1,0 +1,2035 @@
+{
+  "id": "engineering-integer-expressions-v1",
+  "scalar_preparation_result_forms": [
+    "that computed value"
+  ],
+  "terms": [
+    {
+      "id": "duplicates",
+      "canonical": "duplicates",
+      "forms": [
+        "duplicates"
+      ],
+      "category": "outcome_unary",
+      "operation": "duplicate_property",
+      "participants": [
+        {
+          "name": "source",
+          "type": "sequence<int64>"
+        },
+        {
+          "name": "result",
+          "type": "boolean"
+        }
+      ],
+      "definition": "Requested property: two distinct source positions contain equal integers. This property supplies no traversal strategy."
+    },
+    {
+      "id": "shared-value",
+      "canonical": "share a value",
+      "forms": [
+        "share a value"
+      ],
+      "category": "outcome_binary",
+      "operation": "shared_property",
+      "participants": [
+        {
+          "name": "first",
+          "type": "sequence<int64>"
+        },
+        {
+          "name": "second",
+          "type": "sequence<int64>"
+        },
+        {
+          "name": "result",
+          "type": "boolean"
+        }
+      ],
+      "definition": "Requested property: some integer occurs in both inputs; no search strategy is implied."
+    },
+    {
+      "id": "belongs",
+      "canonical": "belongs to",
+      "forms": [
+        "belongs to"
+      ],
+      "category": "membership_relation",
+      "operation": "membership",
+      "participants": [
+        {
+          "name": "value",
+          "type": "int64"
+        },
+        {
+          "name": "store",
+          "type": "integer_store"
+        },
+        {
+          "name": "result",
+          "type": "boolean"
+        }
+      ],
+      "definition": "True exactly when an equal integer occurs in the referenced store; lookup is selected separately."
+    },
+    {
+      "id": "membership",
+      "canonical": "membership",
+      "forms": [
+        "membership"
+      ],
+      "category": "membership_noun",
+      "operation": "membership",
+      "participants": [
+        {
+          "name": "value",
+          "type": "int64"
+        },
+        {
+          "name": "store",
+          "type": "integer_store"
+        },
+        {
+          "name": "result",
+          "type": "boolean"
+        }
+      ],
+      "definition": "Abstract integer membership; no representation or lookup strategy implied."
+    },
+    {
+      "id": "compare",
+      "canonical": "comparing",
+      "forms": [
+        "comparing"
+      ],
+      "category": "comparison",
+      "operation": "equality",
+      "participants": [
+        {
+          "name": "left",
+          "type": "int64"
+        },
+        {
+          "name": "right",
+          "type": "int64"
+        },
+        {
+          "name": "result",
+          "type": "boolean"
+        }
+      ],
+      "definition": "Compare two integer values for exact mathematical equality, without coercion or overflow."
+    },
+    {
+      "id": "equal-to",
+      "canonical": "equal to",
+      "forms": [
+        "equal to"
+      ],
+      "category": "equality_relation",
+      "operation": "equality",
+      "participants": [
+        {
+          "name": "left",
+          "type": "int64"
+        },
+        {
+          "name": "right",
+          "type": "int64"
+        },
+        {
+          "name": "result",
+          "type": "boolean"
+        }
+      ],
+      "definition": "Exact mathematical integer equality."
+    },
+    {
+      "id": "traverse",
+      "canonical": "scanning",
+      "forms": [
+        "scanning",
+        "searching",
+        "checking"
+      ],
+      "category": "traversal",
+      "operation": "traverse",
+      "participants": [
+        {
+          "name": "source",
+          "type": "sequence<int64>"
+        },
+        {
+          "name": "current",
+          "type": "occurrence<int64>"
+        }
+      ],
+      "definition": "Visit source occurrences in the selected position order; empty traversal performs no activity."
+    },
+    {
+      "id": "build",
+      "canonical": "building",
+      "forms": [
+        "building"
+      ],
+      "category": "construction",
+      "operation": "build",
+      "participants": [
+        {
+          "name": "source",
+          "type": "sequence<int64>"
+        },
+        {
+          "name": "store",
+          "type": "integer_store"
+        }
+      ],
+      "definition": "Create an empty selected store and insert every source occurrence in encounter order, without stopping early."
+    },
+    {
+      "id": "collect",
+      "canonical": "collecting",
+      "forms": [
+        "collecting"
+      ],
+      "category": "construction",
+      "operation": "collect",
+      "participants": [
+        {
+          "name": "source",
+          "type": "sequence<int64>"
+        },
+        {
+          "name": "store",
+          "type": "sequence<int64>"
+        }
+      ],
+      "definition": "Build a collected sequence, preserving every occurrence and source order."
+    },
+    {
+      "id": "hash-set",
+      "canonical": "hash set",
+      "forms": [
+        "hash set"
+      ],
+      "category": "storage",
+      "operation": "set",
+      "participants": [
+        {
+          "name": "store",
+          "type": "set<int64>"
+        }
+      ],
+      "definition": "Unique integer membership abstraction; realization selected by profile."
+    },
+    {
+      "id": "collected-sequence",
+      "canonical": "collected sequence",
+      "forms": [
+        "collected sequence",
+        "sequence"
+      ],
+      "category": "storage",
+      "operation": "sequence",
+      "participants": [
+        {
+          "name": "store",
+          "type": "sequence<int64>"
+        }
+      ],
+      "definition": "Ordered integer occurrences, including duplicates; realization selected by profile."
+    },
+    {
+      "id": "maintained-set",
+      "canonical": "the set",
+      "forms": [
+        "the set"
+      ],
+      "category": "store_reference",
+      "operation": "set",
+      "participants": [
+        {
+          "name": "store",
+          "type": "set<int64>"
+        }
+      ],
+      "definition": "Select the unique maintained set in this traversal, never a completed sibling build.",
+      "scope": "maintained"
+    },
+    {
+      "id": "completed-set",
+      "canonical": "that set",
+      "forms": [
+        "that set"
+      ],
+      "category": "store_reference",
+      "operation": "set",
+      "participants": [
+        {
+          "name": "store",
+          "type": "set<int64>"
+        }
+      ],
+      "definition": "Select the unique set from completed preceding builds in this phase sequence.",
+      "scope": "completed"
+    },
+    {
+      "id": "maintained-sequence",
+      "canonical": "the sequence",
+      "forms": [
+        "the sequence"
+      ],
+      "category": "store_reference",
+      "operation": "sequence",
+      "participants": [
+        {
+          "name": "store",
+          "type": "sequence<int64>"
+        }
+      ],
+      "definition": "Select the unique maintained sequence in this traversal.",
+      "scope": "maintained"
+    },
+    {
+      "id": "completed-sequence",
+      "canonical": "the collected sequence",
+      "forms": [
+        "the collected sequence"
+      ],
+      "category": "store_reference",
+      "operation": "sequence",
+      "participants": [
+        {
+          "name": "store",
+          "type": "sequence<int64>"
+        }
+      ],
+      "definition": "Select the unique collected sequence from completed preceding builds.",
+      "scope": "completed"
+    },
+    {
+      "id": "linear",
+      "canonical": "linear search",
+      "forms": [
+        "linear search"
+      ],
+      "category": "lookup",
+      "operation": "linear",
+      "participants": [
+        {
+          "name": "value",
+          "type": "int64"
+        },
+        {
+          "name": "store",
+          "type": "sequence<int64>"
+        },
+        {
+          "name": "result",
+          "type": "boolean"
+        }
+      ],
+      "definition": "Compare in increasing position order; stop this membership search at first equality, else false at exhaustion.",
+      "realization": {
+        "kind": "composed",
+        "definition": "integer-sequence-membership",
+        "bindings": [
+          {
+            "formal": "candidate",
+            "actual": "value"
+          },
+          {
+            "formal": "input",
+            "actual": "store"
+          }
+        ]
+      }
+    },
+    {
+      "id": "element",
+      "canonical": "element",
+      "forms": [
+        "element",
+        "occurrence"
+      ],
+      "category": "occurrence",
+      "operation": "occurrence",
+      "participants": [
+        {
+          "name": "current",
+          "type": "occurrence<int64>"
+        }
+      ],
+      "definition": "One source position together with its integer value, distinct from other occurrences even if values are equal."
+    },
+    {
+      "id": "value",
+      "canonical": "value",
+      "forms": [
+        "value"
+      ],
+      "category": "value",
+      "operation": "value",
+      "participants": [
+        {
+          "name": "current",
+          "type": "int64"
+        }
+      ],
+      "definition": "Integer projection of the current occurrence."
+    },
+    {
+      "id": "values",
+      "canonical": "values",
+      "forms": [
+        "values"
+      ],
+      "category": "values",
+      "operation": "values",
+      "participants": [
+        {
+          "name": "source",
+          "type": "sequence<int64>"
+        }
+      ],
+      "definition": "All source occurrence values, without implicit deduplication."
+    },
+    {
+      "id": "equal-pair",
+      "canonical": "equal pair",
+      "forms": [
+        "equal pair"
+      ],
+      "category": "pair_match",
+      "operation": "pair_match",
+      "participants": [
+        {
+          "name": "left",
+          "type": "occurrence<int64>"
+        },
+        {
+          "name": "right",
+          "type": "occurrence<int64>"
+        }
+      ],
+      "definition": "The pending pair comparison is true; stop its enclosing check, not just the inner traversal."
+    },
+    {
+      "id": "matching-value",
+      "canonical": "matching value",
+      "forms": [
+        "matching value"
+      ],
+      "category": "value_match",
+      "operation": "value_match",
+      "participants": [
+        {
+          "name": "current",
+          "type": "int64"
+        }
+      ],
+      "definition": "The pending value test is true; stop its enclosing check."
+    },
+    {
+      "id": "present",
+      "canonical": "is already present",
+      "forms": [
+        "is already present"
+      ],
+      "category": "present",
+      "operation": "membership",
+      "participants": [
+        {
+          "name": "value",
+          "type": "int64"
+        },
+        {
+          "name": "store",
+          "type": "integer_store"
+        },
+        {
+          "name": "result",
+          "type": "boolean"
+        }
+      ],
+      "definition": "Test the current value against the maintained store before its update."
+    },
+    {
+      "id": "add",
+      "canonical": "add",
+      "forms": [
+        "add"
+      ],
+      "category": "update",
+      "operation": "insert",
+      "participants": [
+        {
+          "name": "value",
+          "type": "int64"
+        },
+        {
+          "name": "store",
+          "type": "integer_store"
+        }
+      ],
+      "definition": "Insert the conditioned value into the same maintained store, only after a false membership test and before advancing."
+    },
+    {
+      "id": "witness",
+      "canonical": "witness check",
+      "forms": [
+        "witness check"
+      ],
+      "category": "convention",
+      "operation": "witness",
+      "participants": [
+        {
+          "name": "test",
+          "type": "boolean"
+        },
+        {
+          "name": "result",
+          "type": "boolean"
+        }
+      ],
+      "definition": "Success returns true and terminates the targeted search; exhaustion returns false. Nested membership success terminates only the membership scope."
+    },
+    {
+      "id": "accumulate",
+      "canonical": "accumulation",
+      "forms": [
+        "accumulation"
+      ],
+      "category": "convention",
+      "operation": "accumulate",
+      "participants": [
+        {
+          "name": "value",
+          "type": "int64"
+        },
+        {
+          "name": "store",
+          "type": "integer_store"
+        }
+      ],
+      "definition": "A private store starts empty. Each insertion is synchronous; maintained storage updates after false membership before advancement. Building inserts every source occurrence."
+    },
+    {
+      "id": "relative",
+      "canonical": "later positions",
+      "forms": [
+        "later positions"
+      ],
+      "category": "convention",
+      "operation": "relative",
+      "participants": [
+        {
+          "name": "earlier",
+          "type": "occurrence<int64>"
+        },
+        {
+          "name": "later",
+          "type": "occurrence<int64>"
+        }
+      ],
+      "definition": "Later means strictly greater position in the same sequence: no self-pairs or reversed pairs."
+    },
+    {
+      "id": "production",
+      "canonical": "collect",
+      "forms": [
+        "collect"
+      ],
+      "category": "production",
+      "operation": "produce",
+      "participants": [
+        {
+          "name": "source",
+          "type": "sequence<int64>"
+        },
+        {
+          "name": "result",
+          "type": "sequence<int64>"
+        }
+      ],
+      "definition": "Create an empty private destination before exhaustive traversal. The attached retention clause supplies the per-occurrence activity. Return the completed sequence after traversal by copying its contents before scope cleanup; result storage is independent. Encounter order and synchronous activity are traversal commitments. No membership or filtering is implied by collection production."
+    },
+    {
+      "id": "retention",
+      "canonical": "retain",
+      "forms": [
+        "retain"
+      ],
+      "category": "retention",
+      "operation": "retain",
+      "participants": [
+        {
+          "name": "value",
+          "type": "int64"
+        },
+        {
+          "name": "store",
+          "type": "sequence<int64>"
+        }
+      ],
+      "definition": "Append the current integer occurrence once to the construction destination when the attached selection permits it. Every occurrence selects unconditionally. Only when selects by the stated condition; a rejected occurrence continues traversal without insertion."
+    },
+    {
+      "id": "absence",
+      "canonical": "is absent",
+      "forms": [
+        "is absent"
+      ],
+      "category": "absence",
+      "operation": "absent",
+      "participants": [
+        {
+          "name": "value",
+          "type": "int64"
+        },
+        {
+          "name": "store",
+          "type": "integer_store"
+        },
+        {
+          "name": "result",
+          "type": "boolean"
+        }
+      ],
+      "definition": "Absence is false membership in the referenced collection before the possible insertion. The selected source-defined lookup supplies membership. A successful lookup skips retention, not the outer traversal."
+    },
+    {
+      "id": "destination-reference",
+      "canonical": "the collected sequence",
+      "forms": [
+        "the collected sequence"
+      ],
+      "category": "retention_reference",
+      "operation": "sequence",
+      "participants": [
+        {
+          "name": "store",
+          "type": "sequence<int64>"
+        }
+      ],
+      "definition": "Within the attached retention clause, refer to the fresh destination of the current collection production, including before it is complete. This grammatical reference category differs from a completed-build reference in a later search."
+    },
+    {
+      "id": "distinct-values",
+      "canonical": "the distinct values of",
+      "forms": [
+        "the distinct values of"
+      ],
+      "category": "sequence_concept",
+      "operation": "produce",
+      "participants": [
+        {
+          "name": "source",
+          "type": "sequence<int64>"
+        },
+        {
+          "name": "result",
+          "type": "sequence<int64>"
+        }
+      ],
+      "definition": "Retain first occurrences in encounter order using source-defined linear membership. Finish construction before consumption; preserve the read-only input; retain the existing copy-on-return ownership rule. Result reference forms denote this completed result, evaluated once for this use. Body conformance to this contract is trusted, not proved.",
+      "result_forms": [
+        "those values"
+      ],
+      "realization": {
+        "kind": "composed",
+        "definition": "stable-integer-collection",
+        "bindings": [
+          {
+            "formal": "input",
+            "actual": "source"
+          }
+        ]
+      }
+    },
+    {
+      "id": "sequence-copy",
+      "canonical": "a copy of",
+      "forms": [
+        "a copy of"
+      ],
+      "category": "sequence_concept",
+      "operation": "produce",
+      "participants": [
+        {
+          "name": "source",
+          "type": "sequence<int64>"
+        },
+        {
+          "name": "result",
+          "type": "sequence<int64>"
+        }
+      ],
+      "definition": "Preserve every occurrence in encounter order. Finish construction before consumption; preserve the read-only input; retain the existing copy-on-return ownership rule. Result reference forms denote this completed result, evaluated once for this use. Body conformance to this contract is trusted, not proved.",
+      "result_forms": [
+        "that copy"
+      ],
+      "realization": {
+        "kind": "composed",
+        "definition": "integer-sequence-copy",
+        "bindings": [
+          {
+            "formal": "input",
+            "actual": "source"
+          }
+        ]
+      }
+    },
+    {
+      "id": "integer-greater",
+      "canonical": "is greater than",
+      "forms": [
+        "is greater than"
+      ],
+      "category": "integer_relation",
+      "operation": "greater_than",
+      "participants": [
+        {
+          "name": "left",
+          "type": "int64"
+        },
+        {
+          "name": "right",
+          "type": "int64"
+        },
+        {
+          "name": "result",
+          "type": "boolean"
+        }
+      ],
+      "definition": "Exact signed int64 strict greater-than, without subtraction or coercion. Read both operands and return boolean; no traversal, storage, insertion, or stopping."
+    },
+    {
+      "id": "values-above",
+      "canonical": "the values above",
+      "forms": [
+        "the values above"
+      ],
+      "category": "sequence_concept",
+      "operation": "parameterized_produce",
+      "participants": [
+        {
+          "name": "parameter",
+          "type": "int64"
+        },
+        {
+          "name": "source",
+          "type": "sequence<int64>"
+        },
+        {
+          "name": "result",
+          "type": "sequence<int64>"
+        }
+      ],
+      "definition": "The following integer reference supplies parameter; in introduces the recursive sequence source. Retain each source occurrence strictly above parameter, preserving order and duplicates. Complete once before consumption, preserve input, copy on return. Body conformance is trusted.",
+      "result_forms": [
+        "those values"
+      ],
+      "realization": {
+        "kind": "composed",
+        "definition": "integer-selection",
+        "bindings": [
+          {
+            "formal": "limit",
+            "actual": "parameter"
+          },
+          {
+            "formal": "items",
+            "actual": "source"
+          }
+        ]
+      }
+    },
+    {
+      "id": "count-contribution",
+      "canonical": "count",
+      "forms": [
+        "count"
+      ],
+      "category": "aggregation",
+      "operation": "accumulate_scalar",
+      "participants": [
+        {
+          "name": "source",
+          "type": "sequence<int64>"
+        },
+        {
+          "name": "result",
+          "type": "int64"
+        }
+      ],
+      "definition": "Initialize a private int64 accumulator to zero before exhaustive encounter-order traversal. Include occurrences as directed, preserving duplicates. Update synchronously using checked signed addition; overflow is an error immediately. Return the final integer by value, including zero on empty input. Preserve inputs. Contribution selection is bounded foundational metadata, not an authored expression.",
+      "accumulation": {
+        "initial": "zero",
+        "contribution": "one",
+        "update": "checked_int64_add"
+      }
+    },
+    {
+      "id": "sum-contribution",
+      "canonical": "sum",
+      "forms": [
+        "sum"
+      ],
+      "category": "aggregation",
+      "operation": "accumulate_scalar",
+      "participants": [
+        {
+          "name": "source",
+          "type": "sequence<int64>"
+        },
+        {
+          "name": "result",
+          "type": "int64"
+        }
+      ],
+      "definition": "Initialize a private int64 accumulator to zero before exhaustive encounter-order traversal. Include occurrences as directed, preserving duplicates. Update synchronously using checked signed addition; overflow is an error immediately. Return the final integer by value, including zero on empty input. Preserve inputs. Contribution selection is bounded foundational metadata, not an authored expression.",
+      "accumulation": {
+        "initial": "zero",
+        "contribution": "current_value",
+        "update": "checked_int64_add"
+      }
+    },
+    {
+      "id": "inclusion",
+      "canonical": "include",
+      "forms": [
+        "include"
+      ],
+      "category": "inclusion",
+      "operation": "include",
+      "participants": [
+        {
+          "name": "value",
+          "type": "int64"
+        }
+      ],
+      "definition": "Every occurrence permits its contribution unconditionally. Each value only when uses the shared ordered condition relationship; a rejected occurrence makes no update. Finish the single permitted update before the next occurrence."
+    },
+    {
+      "id": "sequence-number",
+      "canonical": "the number of values in",
+      "forms": [
+        "the number of values in"
+      ],
+      "result_forms": [
+        "that number"
+      ],
+      "category": "integer_concept",
+      "operation": "produce",
+      "participants": [
+        {
+          "name": "source",
+          "type": "sequence<int64>"
+        },
+        {
+          "name": "result",
+          "type": "int64"
+        }
+      ],
+      "definition": "The following recursive sequence expression supplies the read-only source. The enclosing source relationship selects evaluation at comparison use or one eager execution for each explicit preparation with returned-result reuse. No caching or implicit sharing; source-body contract conformance is trusted.",
+      "realization": {
+        "kind": "composed",
+        "definition": "integer-count",
+        "bindings": [
+          {
+            "formal": "items",
+            "actual": "source"
+          }
+        ]
+      }
+    },
+    {
+      "id": "sequence-total",
+      "canonical": "the sum of values in",
+      "forms": [
+        "the sum of values in"
+      ],
+      "result_forms": [
+        "that sum"
+      ],
+      "category": "integer_concept",
+      "operation": "produce",
+      "participants": [
+        {
+          "name": "source",
+          "type": "sequence<int64>"
+        },
+        {
+          "name": "result",
+          "type": "int64"
+        }
+      ],
+      "definition": "The following recursive sequence expression supplies the read-only source. The enclosing source relationship selects evaluation at comparison use or one eager execution for each explicit preparation with returned-result reuse. No caching or implicit sharing; source-body contract conformance is trusted.",
+      "realization": {
+        "kind": "composed",
+        "definition": "integer-sum",
+        "bindings": [
+          {
+            "formal": "items",
+            "actual": "source"
+          }
+        ]
+      }
+    },
+    {
+      "id": "doubled-value",
+      "canonical": "the doubled value of",
+      "forms": [
+        "the doubled value of"
+      ],
+      "result_forms": [
+        "that doubled result"
+      ],
+      "category": "integer_concept",
+      "operation": "produce",
+      "participants": [
+        {
+          "name": "value",
+          "type": "int64"
+        },
+        {
+          "name": "result",
+          "type": "int64"
+        }
+      ],
+      "definition": "Apply the declared scalar definition.",
+      "realization": {
+        "kind": "composed",
+        "definition": "integer-double",
+        "bindings": [
+          {
+            "formal": "input",
+            "actual": "value"
+          }
+        ]
+      }
+    },
+    {
+      "id": "halved-value",
+      "canonical": "the halved value of",
+      "forms": [
+        "the halved value of"
+      ],
+      "result_forms": [
+        "that halved result"
+      ],
+      "category": "integer_concept",
+      "operation": "produce",
+      "participants": [
+        {
+          "name": "value",
+          "type": "int64"
+        },
+        {
+          "name": "result",
+          "type": "int64"
+        }
+      ],
+      "definition": "Apply the authored ordinary halving definition.",
+      "realization": {
+        "kind": "composed",
+        "definition": "integer-half",
+        "bindings": [
+          {
+            "formal": "input",
+            "actual": "value"
+          }
+        ]
+      }
+    },
+    {
+      "id": "quadrupled-value",
+      "canonical": "the quadrupled value of",
+      "forms": [
+        "the quadrupled value of"
+      ],
+      "category": "integer_concept",
+      "operation": "produce",
+      "participants": [
+        {
+          "name": "value",
+          "type": "int64"
+        },
+        {
+          "name": "result",
+          "type": "int64"
+        }
+      ],
+      "definition": "Apply the declared scalar definition.",
+      "realization": {
+        "kind": "composed",
+        "definition": "integer-quadruple",
+        "bindings": [
+          {
+            "formal": "input",
+            "actual": "value"
+          }
+        ]
+      }
+    },
+    {
+      "id": "doubled-values",
+      "canonical": "the doubled values of",
+      "forms": [
+        "the doubled values of"
+      ],
+      "result_forms": [
+        "those values"
+      ],
+      "category": "sequence_concept",
+      "operation": "produce",
+      "participants": [
+        {
+          "name": "source",
+          "type": "sequence<int64>"
+        },
+        {
+          "name": "result",
+          "type": "sequence<int64>"
+        }
+      ],
+      "definition": "Apply the transformed sequence definition.",
+      "realization": {
+        "kind": "composed",
+        "definition": "doubled-sequence",
+        "bindings": [
+          {
+            "formal": "source",
+            "actual": "source"
+          }
+        ]
+      }
+    },
+    {
+      "id": "running-addition",
+      "canonical": "running addition",
+      "forms": [
+        "running addition"
+      ],
+      "category": "integer_concept",
+      "operation": "produce",
+      "participants": [
+        {
+          "name": "current",
+          "type": "int64"
+        },
+        {
+          "name": "accumulated",
+          "type": "int64"
+        },
+        {
+          "name": "result",
+          "type": "int64"
+        }
+      ],
+      "definition": "Apply the ordinary source-defined binary integer update.",
+      "realization": {
+        "kind": "composed",
+        "definition": "running-addition",
+        "bindings": [
+          {
+            "formal": "accumulated",
+            "actual": "accumulated"
+          },
+          {
+            "formal": "input",
+            "actual": "current"
+          }
+        ]
+      }
+    },
+    {
+      "id": "doubled-accumulation",
+      "canonical": "doubled accumulation",
+      "forms": [
+        "doubled accumulation"
+      ],
+      "category": "integer_concept",
+      "operation": "produce",
+      "participants": [
+        {
+          "name": "accumulated",
+          "type": "int64"
+        },
+        {
+          "name": "current",
+          "type": "int64"
+        },
+        {
+          "name": "result",
+          "type": "int64"
+        }
+      ],
+      "definition": "Apply the ordinary source-defined binary integer update.",
+      "realization": {
+        "kind": "composed",
+        "definition": "doubled-accumulation",
+        "bindings": [
+          {
+            "formal": "accumulated",
+            "actual": "accumulated"
+          },
+          {
+            "formal": "input",
+            "actual": "current"
+          }
+        ]
+      }
+    },
+    {
+      "id": "prefix-values",
+      "canonical": "the prefix values of",
+      "forms": [
+        "the prefix values of"
+      ],
+      "result_forms": [
+        "those prefixes"
+      ],
+      "category": "sequence_concept",
+      "operation": "produce",
+      "participants": [
+        {
+          "name": "source",
+          "type": "sequence<int64>"
+        },
+        {
+          "name": "result",
+          "type": "sequence<int64>"
+        }
+      ],
+      "definition": "Apply the ordinary source-defined prefix producer.",
+      "realization": {
+        "kind": "composed",
+        "definition": "prefix-producer",
+        "bindings": [
+          {
+            "formal": "source",
+            "actual": "source"
+          }
+        ]
+      }
+    },
+    {
+      "id": "fibonacci-advancement",
+      "canonical": "Fibonacci advancement",
+      "forms": [
+        "Fibonacci advancement"
+      ],
+      "category": "integer_concept",
+      "operation": "produce",
+      "participants": [
+        {
+          "name": "accumulated",
+          "type": "pair<int64,int64>"
+        },
+        {
+          "name": "current",
+          "type": "int64"
+        },
+        {
+          "name": "result",
+          "type": "pair<int64,int64>"
+        }
+      ],
+      "definition": "Apply the ordinary pair update definition.",
+      "realization": {
+        "kind": "composed",
+        "definition": "fibonacci-advancement",
+        "bindings": [
+          {
+            "formal": "accumulated",
+            "actual": "accumulated"
+          },
+          {
+            "formal": "input",
+            "actual": "current"
+          }
+        ]
+      }
+    },
+    {
+      "id": "sum-and-count",
+      "canonical": "sum and count",
+      "forms": [
+        "sum and count"
+      ],
+      "category": "integer_concept",
+      "operation": "produce",
+      "participants": [
+        {
+          "name": "accumulated",
+          "type": "pair<int64,int64>"
+        },
+        {
+          "name": "current",
+          "type": "int64"
+        },
+        {
+          "name": "result",
+          "type": "pair<int64,int64>"
+        }
+      ],
+      "definition": "Apply the ordinary pair update definition.",
+      "realization": {
+        "kind": "composed",
+        "definition": "sum-and-count",
+        "bindings": [
+          {
+            "formal": "accumulated",
+            "actual": "accumulated"
+          },
+          {
+            "formal": "input",
+            "actual": "current"
+          }
+        ]
+      }
+    },
+    {
+      "id": "doubling-transition",
+      "canonical": "doubling",
+      "forms": [
+        "doubling"
+      ],
+      "category": "integer_concept",
+      "operation": "produce",
+      "participants": [
+        {
+          "name": "state",
+          "type": "int64"
+        },
+        {
+          "name": "result",
+          "type": "int64"
+        }
+      ],
+      "definition": "Apply an ordinary unary state transition.",
+      "realization": {
+        "kind": "composed",
+        "definition": "doubling-transition",
+        "bindings": [
+          {
+            "formal": "input",
+            "actual": "state"
+          }
+        ]
+      }
+    },
+    {
+      "id": "fibonacci-progression",
+      "canonical": "Fibonacci progression",
+      "forms": [
+        "Fibonacci progression"
+      ],
+      "category": "integer_concept",
+      "operation": "produce",
+      "participants": [
+        {
+          "name": "state",
+          "type": "pair<int64,int64>"
+        },
+        {
+          "name": "result",
+          "type": "pair<int64,int64>"
+        }
+      ],
+      "definition": "Apply an ordinary unary pair-state transition.",
+      "realization": {
+        "kind": "composed",
+        "definition": "fibonacci-progression",
+        "bindings": [
+          {
+            "formal": "input",
+            "actual": "state"
+          }
+        ]
+      }
+    },
+    {
+      "id": "advancing-transition",
+      "canonical": "advancing",
+      "forms": [
+        "advancing"
+      ],
+      "category": "integer_concept",
+      "operation": "produce",
+      "participants": [
+        {
+          "name": "state",
+          "type": "int64"
+        },
+        {
+          "name": "result",
+          "type": "int64"
+        }
+      ],
+      "definition": "Apply an ordinary unary advancing transition.",
+      "realization": {
+        "kind": "composed",
+        "definition": "advancing-transition",
+        "bindings": [
+          {
+            "formal": "input",
+            "actual": "state"
+          }
+        ]
+      }
+    },
+    {
+      "id": "indexed-advancement-term",
+      "canonical": "indexed advancement",
+      "forms": [
+        "indexed advancement"
+      ],
+      "category": "integer_concept",
+      "operation": "produce",
+      "participants": [
+        {
+          "name": "source",
+          "type": "sequence<int64>"
+        },
+        {
+          "name": "result",
+          "type": "int64"
+        },
+        {
+          "name": "state",
+          "type": "int64"
+        }
+      ],
+      "definition": "Apply an ordinary state-and-sequence transition.",
+      "realization": {
+        "kind": "composed",
+        "definition": "indexed-advancement-body",
+        "bindings": [
+          {
+            "formal": "position",
+            "actual": "state"
+          },
+          {
+            "formal": "source",
+            "actual": "source"
+          }
+        ]
+      }
+    },
+    {
+      "id": "indexed-summation-term",
+      "canonical": "indexed summation",
+      "forms": [
+        "indexed summation"
+      ],
+      "category": "integer_concept",
+      "operation": "produce",
+      "participants": [
+        {
+          "name": "source",
+          "type": "sequence<int64>"
+        },
+        {
+          "name": "result",
+          "type": "pair<int64,int64>"
+        },
+        {
+          "name": "state",
+          "type": "pair<int64,int64>"
+        }
+      ],
+      "definition": "Apply an ordinary pair-state-and-sequence transition.",
+      "realization": {
+        "kind": "composed",
+        "definition": "indexed-summation-body",
+        "bindings": [
+          {
+            "formal": "pair",
+            "actual": "state"
+          },
+          {
+            "formal": "source-26",
+            "actual": "source"
+          }
+        ]
+      }
+    },
+    {
+      "id": "indexed-maximum-term",
+      "canonical": "indexed maximum",
+      "forms": [
+        "indexed maximum"
+      ],
+      "category": "integer_concept",
+      "operation": "produce",
+      "participants": [
+        {
+          "name": "source",
+          "type": "sequence<int64>"
+        },
+        {
+          "name": "result",
+          "type": "pair<int64,int64>"
+        },
+        {
+          "name": "state",
+          "type": "pair<int64,int64>"
+        }
+      ],
+      "definition": "Apply an ordinary conditional pair-state transition.",
+      "realization": {
+        "kind": "composed",
+        "definition": "indexed-maximum-body",
+        "bindings": [
+          {
+            "formal": "pair",
+            "actual": "state"
+          },
+          {
+            "formal": "source-27",
+            "actual": "source"
+          }
+        ]
+      }
+    },
+    {
+      "id": "overflowing-maximum-term",
+      "canonical": "overflowing maximum",
+      "forms": [
+        "overflowing maximum"
+      ],
+      "category": "integer_concept",
+      "operation": "produce",
+      "participants": [
+        {
+          "name": "state",
+          "type": "pair<int64,int64>"
+        },
+        {
+          "name": "source",
+          "type": "sequence<int64>"
+        },
+        {
+          "name": "result",
+          "type": "pair<int64,int64>"
+        }
+      ],
+      "definition": "Failure-order specimen using the same bounded frame.",
+      "realization": {
+        "kind": "composed",
+        "definition": "overflowing-maximum-body",
+        "bindings": [
+          {
+            "formal": "pair-overflow",
+            "actual": "state"
+          },
+          {
+            "formal": "source-overflow",
+            "actual": "source"
+          }
+        ]
+      }
+    },
+    {
+      "id": "checkpoint40-incompatible-sequence",
+      "canonical": "the incompatible scalar of",
+      "forms": [
+        "the incompatible scalar of"
+      ],
+      "result_forms": [
+        "that number"
+      ],
+      "category": "integer_concept",
+      "operation": "produce",
+      "participants": [
+        {
+          "name": "source",
+          "type": "sequence<int64>"
+        },
+        {
+          "name": "result",
+          "type": "int64"
+        }
+      ],
+      "definition": "The following recursive sequence expression supplies the read-only source. The enclosing source relationship selects evaluation at comparison use or one eager execution for each explicit preparation with returned-result reuse. No caching or implicit sharing; source-body contract conformance is trusted.",
+      "realization": {
+        "kind": "composed",
+        "definition": "integer-count",
+        "bindings": [
+          {
+            "formal": "items",
+            "actual": "source"
+          }
+        ]
+      }
+    }
+  ],
+  "definitions": [
+    {
+      "id": "integer-sequence-membership",
+      "participants": [
+        {
+          "id": "candidate",
+          "forms": [
+            "the candidate"
+          ],
+          "type": "int64",
+          "access": "value"
+        },
+        {
+          "id": "input",
+          "forms": [
+            "the input sequence"
+          ],
+          "type": "sequence<int64>",
+          "access": "read_only"
+        }
+      ],
+      "result": "boolean",
+      "body_file": "../../../engineering/definitions/linear-membership.txt"
+    },
+    {
+      "id": "stable-integer-collection",
+      "participants": [
+        {
+          "id": "input",
+          "forms": [
+            "the input"
+          ],
+          "type": "sequence<int64>",
+          "access": "read_only"
+        }
+      ],
+      "result": "sequence<int64>",
+      "body_file": "../checkpoint-5/conditional.txt"
+    },
+    {
+      "id": "integer-sequence-copy",
+      "participants": [
+        {
+          "id": "input",
+          "forms": [
+            "the input"
+          ],
+          "type": "sequence<int64>",
+          "access": "read_only"
+        }
+      ],
+      "result": "sequence<int64>",
+      "body_file": "../checkpoint-5/unconditional.txt"
+    },
+    {
+      "id": "integer-selection",
+      "participants": [
+        {
+          "id": "items",
+          "forms": [
+            "the input"
+          ],
+          "type": "sequence<int64>",
+          "access": "read_only"
+        },
+        {
+          "id": "limit",
+          "forms": [
+            "the threshold"
+          ],
+          "type": "int64",
+          "access": "value"
+        }
+      ],
+      "result": "sequence<int64>",
+      "body_file": "../checkpoint-7/collection.txt"
+    },
+    {
+      "id": "forwarding-collection",
+      "participants": [
+        {
+          "id": "items",
+          "forms": [
+            "the input values"
+          ],
+          "type": "sequence<int64>",
+          "access": "read_only"
+        },
+        {
+          "id": "limit",
+          "forms": [
+            "the threshold"
+          ],
+          "type": "int64",
+          "access": "value"
+        }
+      ],
+      "result": "sequence<int64>",
+      "body_file": "../checkpoint-7/wrapper.txt"
+    },
+    {
+      "id": "integer-count",
+      "participants": [
+        {
+          "id": "items",
+          "forms": [
+            "the input"
+          ],
+          "type": "sequence<int64>",
+          "access": "read_only"
+        }
+      ],
+      "result": "int64",
+      "body_file": "../checkpoint-9/count.txt"
+    },
+    {
+      "id": "integer-conditional-count",
+      "participants": [
+        {
+          "id": "items",
+          "forms": [
+            "the input"
+          ],
+          "type": "sequence<int64>",
+          "access": "read_only"
+        },
+        {
+          "id": "limit",
+          "forms": [
+            "the threshold"
+          ],
+          "type": "int64",
+          "access": "value"
+        }
+      ],
+      "result": "int64",
+      "body_file": "../checkpoint-9/conditional-count.txt"
+    },
+    {
+      "id": "integer-sum",
+      "participants": [
+        {
+          "id": "items",
+          "forms": [
+            "the input"
+          ],
+          "type": "sequence<int64>",
+          "access": "read_only"
+        }
+      ],
+      "result": "int64",
+      "body_file": "../checkpoint-9/sum.txt"
+    },
+    {
+      "id": "integer-conditional-sum",
+      "participants": [
+        {
+          "id": "items",
+          "forms": [
+            "the input"
+          ],
+          "type": "sequence<int64>",
+          "access": "read_only"
+        },
+        {
+          "id": "limit",
+          "forms": [
+            "the threshold"
+          ],
+          "type": "int64",
+          "access": "value"
+        }
+      ],
+      "result": "int64",
+      "body_file": "../checkpoint-9/conditional-sum.txt"
+    },
+    {
+      "id": "prepared-filter",
+      "participants": [
+        {
+          "id": "items",
+          "forms": [
+            "the candidate input"
+          ],
+          "type": "sequence<int64>",
+          "access": "read_only"
+        },
+        {
+          "id": "reference",
+          "forms": [
+            "the candidate reference"
+          ],
+          "type": "sequence<int64>",
+          "access": "read_only"
+        }
+      ],
+      "result": "sequence<int64>",
+      "body_file": "../checkpoint-17/prepared-filter.txt"
+    },
+    {
+      "id": "dependent-prepared-filter",
+      "participants": [
+        {
+          "id": "items",
+          "forms": [
+            "the nested input"
+          ],
+          "type": "sequence<int64>",
+          "access": "read_only"
+        },
+        {
+          "id": "reference",
+          "forms": [
+            "the nested reference"
+          ],
+          "type": "sequence<int64>",
+          "access": "read_only"
+        }
+      ],
+      "result": "sequence<int64>",
+      "body_file": "../checkpoint-17/dependent-prepared-filter.txt"
+    },
+    {
+      "id": "prepared-sequence-filter",
+      "participants": [
+        {
+          "id": "reference",
+          "forms": [
+            "the local reference"
+          ],
+          "type": "sequence<int64>",
+          "access": "read_only"
+        }
+      ],
+      "result": "sequence<int64>",
+      "body_file": "../checkpoint-17/prepared-sequence-filter.txt"
+    },
+    {
+      "id": "integer-double",
+      "participants": [
+        {
+          "id": "input",
+          "forms": [
+            "the input value"
+          ],
+          "type": "int64",
+          "access": "read_only"
+        }
+      ],
+      "result": "int64",
+      "body_file": "../checkpoint-17/double.txt"
+    },
+    {
+      "id": "integer-half",
+      "participants": [
+        {
+          "id": "input",
+          "forms": [
+            "the input value"
+          ],
+          "type": "int64",
+          "access": "read_only"
+        }
+      ],
+      "result": "int64",
+      "body_file": "half.txt"
+    },
+    {
+      "id": "integer-quadruple",
+      "participants": [
+        {
+          "id": "input",
+          "forms": [
+            "the input value"
+          ],
+          "type": "int64",
+          "access": "read_only"
+        }
+      ],
+      "result": "int64",
+      "body_file": "../checkpoint-17/quadruple.txt"
+    },
+    {
+      "id": "doubled-sequence",
+      "participants": [
+        {
+          "id": "source",
+          "forms": [
+            "the source"
+          ],
+          "type": "sequence<int64>",
+          "access": "read_only"
+        }
+      ],
+      "result": "sequence<int64>",
+      "body_file": "../checkpoint-17/doubled-sequence.txt"
+    },
+    {
+      "id": "running-addition",
+      "participants": [
+        {
+          "id": "accumulated",
+          "forms": [
+            "the accumulated value"
+          ],
+          "type": "int64",
+          "access": "read_only"
+        },
+        {
+          "id": "input",
+          "forms": [
+            "the input value"
+          ],
+          "type": "int64",
+          "access": "read_only"
+        }
+      ],
+      "result": "int64",
+      "body_file": "../checkpoint-18/running-addition.txt"
+    },
+    {
+      "id": "doubled-accumulation",
+      "participants": [
+        {
+          "id": "accumulated",
+          "forms": [
+            "the accumulated value"
+          ],
+          "type": "int64",
+          "access": "read_only"
+        },
+        {
+          "id": "input",
+          "forms": [
+            "the input value"
+          ],
+          "type": "int64",
+          "access": "read_only"
+        }
+      ],
+      "result": "int64",
+      "body_file": "../checkpoint-18/doubled-accumulation.txt"
+    },
+    {
+      "id": "prefix-producer",
+      "participants": [
+        {
+          "id": "source",
+          "forms": [
+            "the source input"
+          ],
+          "type": "sequence<int64>",
+          "access": "read_only"
+        }
+      ],
+      "result": "sequence<int64>",
+      "body_file": "../checkpoint-19/prefix-producer.txt"
+    },
+    {
+      "id": "fibonacci-advancement",
+      "participants": [
+        {
+          "id": "accumulated",
+          "forms": [
+            "the accumulated value"
+          ],
+          "type": "pair<int64,int64>",
+          "access": "read_only"
+        },
+        {
+          "id": "input",
+          "forms": [
+            "the input value"
+          ],
+          "type": "int64",
+          "access": "read_only"
+        }
+      ],
+      "result": "pair<int64,int64>",
+      "body_file": "../checkpoint-20/fibonacci-advancement.txt"
+    },
+    {
+      "id": "sum-and-count",
+      "participants": [
+        {
+          "id": "accumulated",
+          "forms": [
+            "the accumulated value"
+          ],
+          "type": "pair<int64,int64>",
+          "access": "read_only"
+        },
+        {
+          "id": "input",
+          "forms": [
+            "the input value"
+          ],
+          "type": "int64",
+          "access": "read_only"
+        }
+      ],
+      "result": "pair<int64,int64>",
+      "body_file": "../checkpoint-20/sum-and-count.txt"
+    },
+    {
+      "id": "doubling-transition",
+      "participants": [
+        {
+          "id": "input",
+          "forms": [
+            "the input value"
+          ],
+          "type": "int64",
+          "access": "read_only"
+        }
+      ],
+      "result": "int64",
+      "body_file": "../checkpoint-17/double.txt"
+    },
+    {
+      "id": "fibonacci-progression",
+      "participants": [
+        {
+          "id": "input",
+          "forms": [
+            "the input pair"
+          ],
+          "type": "pair<int64,int64>",
+          "access": "read_only"
+        }
+      ],
+      "result": "pair<int64,int64>",
+      "body_file": "../checkpoint-22/fibonacci-progression.txt"
+    },
+    {
+      "id": "advancing-transition",
+      "participants": [
+        {
+          "id": "input",
+          "forms": [
+            "the input value"
+          ],
+          "type": "int64",
+          "access": "read_only"
+        }
+      ],
+      "result": "int64",
+      "body_file": "../checkpoint-23/advancing.txt"
+    },
+    {
+      "id": "indexed-selection",
+      "participants": [
+        {
+          "id": "source",
+          "forms": [
+            "the input sequence"
+          ],
+          "type": "sequence<int64>",
+          "access": "read_only"
+        },
+        {
+          "id": "position",
+          "forms": [
+            "the requested position"
+          ],
+          "type": "int64",
+          "access": "read_only"
+        }
+      ],
+      "result": "int64",
+      "body_file": "../checkpoint-23/indexed-selection.txt"
+    },
+    {
+      "id": "indexed-advancement-body",
+      "participants": [
+        {
+          "id": "position",
+          "forms": [
+            "the requested position"
+          ],
+          "type": "int64",
+          "access": "read_only"
+        },
+        {
+          "id": "source",
+          "forms": [
+            "the input sequence"
+          ],
+          "type": "sequence<int64>",
+          "access": "read_only"
+        }
+      ],
+      "result": "int64",
+      "body_file": "../checkpoint-25/indexed-advancement.txt"
+    },
+    {
+      "id": "indexed-summation-body",
+      "participants": [
+        {
+          "id": "pair",
+          "forms": [
+            "the input pair"
+          ],
+          "type": "pair<int64,int64>",
+          "access": "read_only"
+        },
+        {
+          "id": "source-26",
+          "forms": [
+            "the input sequence"
+          ],
+          "type": "sequence<int64>",
+          "access": "read_only"
+        }
+      ],
+      "result": "pair<int64,int64>",
+      "body_file": "../checkpoint-26/indexed-summation.txt"
+    },
+    {
+      "id": "indexed-maximum-body",
+      "participants": [
+        {
+          "id": "pair",
+          "forms": [
+            "the input pair"
+          ],
+          "type": "pair<int64,int64>",
+          "access": "read_only"
+        },
+        {
+          "id": "source-27",
+          "forms": [
+            "the input sequence"
+          ],
+          "type": "sequence<int64>",
+          "access": "read_only"
+        }
+      ],
+      "result": "pair<int64,int64>",
+      "body_file": "../checkpoint-28/indexed-maximum.txt"
+    },
+    {
+      "id": "overflowing-maximum-body",
+      "participants": [
+        {
+          "id": "pair-overflow",
+          "forms": [
+            "the overflow pair"
+          ],
+          "type": "pair<int64,int64>",
+          "access": "read_only"
+        },
+        {
+          "id": "source-overflow",
+          "forms": [
+            "the overflow sequence"
+          ],
+          "type": "sequence<int64>",
+          "access": "read_only"
+        }
+      ],
+      "result": "pair<int64,int64>",
+      "body_file": "../checkpoint-28/overflowing-maximum.txt"
+    }
+  ]
+}

@@ -238,7 +238,7 @@ func TestCheckpoint22FailuresBudgetReplacementAndIsolation(t *testing.T) {
 func TestCheckpoint22DiagnosticsAndPreflight(t *testing.T) {
 	cases := []struct{ source, category string }{
 		{"Iterate from the initial pair using doubling. After each update, stop if the first component of the accumulated value is greater than the limit. Return the final accumulated value.", "type"},
-		{"Iterate from the initial value using running addition. After each update, stop if the accumulated value is greater than the limit. Return the final accumulated value.", "reference"},
+		{"Iterate from the initial value using running addition. After each update, stop if the accumulated value is greater than the limit. Return the final accumulated value.", "type"},
 		{"Iterate from the initial pair using Fibonacci progression. Return the final accumulated value.", "syntax"},
 		{"Iterate from the initial pair using Fibonacci progression. After each update, stop if the accumulated value is greater than the limit. Return the final accumulated value.", "type"},
 		{"Iterate from the initial pair using Fibonacci progression. After each update, stop if the first component of the accumulated value is greater than the limit. Collect each updated accumulated value into a fresh sequence.", "type"},

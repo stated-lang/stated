@@ -48,6 +48,43 @@ type termUse struct {
 	term   Term
 	origin Origin
 }
+
+// lexicalTermMatch is deliberately signature-blind. A construction first
+// chooses the grammatical categories admitted at its current position, then
+// collects every declaration whose phrase matches. Only a unique declaration
+// may proceed to construction-specific signature validation.
+//
+// Forms are aliases of one declaration, not separate declarations. Preserve
+// the vocabulary's established form order when aliases of the same declaration
+// overlap, while never using declaration order or match length to choose among
+// distinct declarations.
+type lexicalTermMatch struct {
+	term Term
+	end  int
+}
+
+func (p *parser) lexicalTermMatches(start int, eligible func(Term) bool) []lexicalTermMatch {
+	matches := []lexicalTermMatch{}
+	for _, term := range p.v.Terms {
+		if !eligible(term) {
+			continue
+		}
+		for _, form := range term.Forms {
+			p.pos = start
+			if p.eat(form) {
+				matches = append(matches, lexicalTermMatch{term: term, end: p.pos})
+				break
+			}
+		}
+	}
+	p.pos = start
+	return matches
+}
+
+func categoryEligible(category string) func(Term) bool {
+	return func(term Term) bool { return term.Category == category }
+}
+
 type rawRef struct {
 	integer    *rawInteger
 	prepared   int
@@ -238,30 +275,28 @@ func distinctForms(groups ...[]string) []string {
 	return out
 }
 
+func distinctCandidates(candidates []Candidate) []Candidate {
+	seen := map[string]bool{}
+	out := []Candidate{}
+	for _, candidate := range candidates {
+		key := candidate.ID + "\x00" + candidate.Declaration.Kind + "\x00" + candidate.Declaration.Path
+		if !seen[key] {
+			seen[key] = true
+			out = append(out, candidate)
+		}
+	}
+	return out
+}
+
 // preparationExpression preserves the existing concept-specific preparation
 // forms and additionally admits the bounded scalar-expression grammar. Scalar
 // preparations export a generic vocabulary-declared form, plus any forms of a
 // top-level concept; sequence preparations retain only their concept forms.
 func (p *parser) preparationExpression() rawPreparation {
 	start := p.pos
-	type choice struct {
-		term Term
-		end  int
-	}
-	var choices []choice
-	for _, term := range p.v.Terms {
-		_, unary := unaryIntegerParticipant(term)
-		_, _, parameterized := parameterizedIntegerParticipants(term)
-		if term.Category != "sequence_concept" && !(term.Category == "integer_concept" && !unary && !parameterized) {
-			continue
-		}
-		for _, form := range term.Forms {
-			p.pos = start
-			if p.eat(form) {
-				choices = append(choices, choice{term: term, end: p.pos})
-			}
-		}
-	}
+	choices := p.lexicalTermMatches(start, func(term Term) bool {
+		return term.Category == "sequence_concept" || term.Category == "integer_concept"
+	})
 	// Probe the scalar interpretation independently of concept discovery. Before
 	// checkpoint 29, any concept-shaped prefix prevented scalar candidate
 	// collection, so a valid overlap was silently resolved by parser priority.
@@ -302,6 +337,14 @@ func (p *parser) preparationExpression() rawPreparation {
 					}
 				}
 			}
+			// Integer-concept ambiguity is declaration ambiguity before any
+			// operand type is known. A concept-specific preparation candidate
+			// proves this phrase reaches the preparation boundary; retain the
+			// scalar grammar's competing concept declarations as well.
+			if len(diagnostic.Candidates) > 1 {
+				scalarComplete = true
+				scalarCandidates = append(scalarCandidates, diagnostic.Candidates...)
+			}
 		}
 		if scalarComplete {
 			conceptCandidates := []Candidate{}
@@ -321,8 +364,9 @@ func (p *parser) preparationExpression() rawPreparation {
 					conceptCandidates = append(conceptCandidates, Candidate{ID: candidate.term.ID, Declaration: vo(candidate.term)})
 				}
 			}
-			if len(conceptCandidates) > 0 {
-				d := &Diagnostic{Category: "reference", Message: "preparation is ambiguous between scalar and concept interpretations", Reference: p.tokens[start].text, At: p.at(), Candidates: append(conceptCandidates, scalarCandidates...)}
+			candidates := distinctCandidates(append(conceptCandidates, scalarCandidates...))
+			if len(candidates) > 1 {
+				d := &Diagnostic{Category: "reference", Message: "preparation is ambiguous between scalar and concept interpretations", Reference: p.tokens[start].text, At: p.at(), Candidates: candidates}
 				p.err = d
 				return rawPreparation{}
 			}
@@ -343,10 +387,27 @@ func (p *parser) preparationExpression() rawPreparation {
 		return rawPreparation{scalar: expression, resultType: "int64", resultForms: forms, resultOrigin: expression.origin}
 	}
 	if len(choices) != 1 {
-		p.fail("reference", "preparation requires exactly one admitted concept expression", p.tokens[start].text, p.at())
+		diagnostic := &Diagnostic{Category: "reference", Message: "preparation requires exactly one admitted concept expression", Reference: p.tokens[start].text, At: p.at()}
+		for _, match := range choices {
+			diagnostic.Candidates = append(diagnostic.Candidates, Candidate{ID: match.term.ID, Declaration: vo(match.term)})
+		}
+		if p.err == nil {
+			p.err = diagnostic
+		}
 		return rawPreparation{}
 	}
 	selected := choices[0]
+	if selected.term.Category == "integer_concept" {
+		if _, compatible := sequenceIntegerParticipant(selected.term); !compatible {
+			p.pos = start
+			expression := p.scalarExpression(false)
+			forms := append([]string(nil), p.v.ScalarPreparationForms...)
+			if expression.concept != nil {
+				forms = distinctForms(forms, expression.concept.term.ResultForms)
+			}
+			return rawPreparation{scalar: expression, resultType: "int64", resultForms: forms, resultOrigin: expression.origin}
+		}
+	}
 	p.pos = selected.end
 	use := termUse{term: selected.term, origin: p.span(start)}
 	var ref rawRef
@@ -442,23 +503,7 @@ func (p *parser) binaryIntegerTerm(required bool) *termUse {
 		return nil
 	}
 	start := p.pos
-	type match struct {
-		term Term
-		end  int
-	}
-	var matches []match
-	for _, t := range p.v.Terms {
-		if _, _, ok := accumulationUpdateParticipants(t); !ok {
-			continue
-		}
-		for _, f := range t.Forms {
-			p.pos = start
-			if p.eat(f) {
-				matches = append(matches, match{t, p.pos})
-			}
-		}
-	}
-	p.pos = start
+	matches := p.lexicalTermMatches(start, categoryEligible("integer_concept"))
 	if len(matches) != 1 {
 		if required {
 			d := &Diagnostic{Category: "reference", Message: "accumulation update needs exactly one declared binary integer concept", Reference: p.tokens[start].text, At: p.at()}
@@ -480,26 +525,7 @@ func (p *parser) stateTransitionTerm(required bool) *termUse {
 		return nil
 	}
 	start := p.pos
-	type match struct {
-		term Term
-		end  int
-	}
-	var matches []match
-	for _, t := range p.v.Terms {
-		_, _, unary := stateTransitionParticipant(t)
-		_, _, _, withSequence := sequenceStateTransitionParticipants(t)
-		_, _, _, _, withParameter := parameterizedSequenceStateTransitionParticipants(t)
-		if !unary && !withSequence && !withParameter {
-			continue
-		}
-		for _, f := range t.Forms {
-			p.pos = start
-			if p.eat(f) {
-				matches = append(matches, match{t, p.pos})
-			}
-		}
-	}
-	p.pos = start
+	matches := p.lexicalTermMatches(start, categoryEligible("integer_concept"))
 	if len(matches) != 1 {
 		if required && p.err == nil {
 			d := &Diagnostic{Category: "reference", Message: "iteration transition needs exactly one declared state concept", Reference: p.tokens[start].text, At: p.at()}
@@ -648,23 +674,7 @@ func (p *parser) document() (*rawDocument, error) {
 		t.length = p.scalarRef()
 		p.need("length, extend it using")
 		recurrenceStart := p.pos
-		type match struct {
-			term Term
-			end  int
-		}
-		var matches []match
-		for _, term := range p.v.Terms {
-			if term.Category != "integer_concept" {
-				continue
-			}
-			for _, form := range term.Forms {
-				p.pos = recurrenceStart
-				if p.eat(form) {
-					matches = append(matches, match{term, p.pos})
-				}
-			}
-		}
-		p.pos = recurrenceStart
+		matches := p.lexicalTermMatches(recurrenceStart, categoryEligible("integer_concept"))
 		if len(matches) != 1 {
 			diagnostic := &Diagnostic{Category: "reference", Message: "tabulation extension needs exactly one declared sequence-plus-integer recurrence", Reference: p.tokens[p.pos].text, At: p.at()}
 			for _, candidate := range matches {

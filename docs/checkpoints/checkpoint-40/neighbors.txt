@@ -1,0 +1,1 @@
+Collect the values in the sequence at position the requested vertex in the adjacency sequences in encounter order into a fresh sequence. Retain every occurrence.

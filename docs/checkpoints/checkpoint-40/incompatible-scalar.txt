@@ -1,0 +1,1 @@
+Collect the reference sequence values in encounter order into a fresh sequence. Retain every occurrence. Replace each retained value with the incompatible scalar of that value before appending it.

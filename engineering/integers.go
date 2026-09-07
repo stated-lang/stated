@@ -38,6 +38,26 @@ func unaryIntegerParticipant(t Term) (string, bool) {
 	return input, input != ""
 }
 
+// sequenceIntegerParticipant recognizes the historical integer concept used
+// by explicit preparations and inline comparison operands. It is intentionally
+// called only after lexical declaration ambiguity has been resolved.
+func sequenceIntegerParticipant(t Term) (string, bool) {
+	if t.Category != "integer_concept" || t.Operation != "produce" || len(t.Participants) != 2 {
+		return "", false
+	}
+	roles := map[string]string{}
+	for _, participant := range t.Participants {
+		if _, duplicate := roles[participant.Name]; duplicate {
+			return "", false
+		}
+		roles[participant.Name] = participant.Type
+	}
+	if roles["source"] != "sequence<int64>" || roles["result"] != "int64" {
+		return "", false
+	}
+	return "source", true
+}
+
 // parameterizedIntegerParticipants recognizes the bounded scalar concept
 // frame added at checkpoint 33. Semantic role names, rather than phrase text,
 // declaration order, definition identity, or formal names, select arguments.
@@ -189,9 +209,7 @@ func (p *parser) accumulationObservationStart() bool {
 	start := p.pos
 	defer func() { p.pos = start }()
 	for _, term := range p.v.Terms {
-		_, unary := unaryIntegerParticipant(term)
-		_, _, parameterized := parameterizedIntegerParticipants(term)
-		if !unary && !parameterized {
+		if term.Category != "integer_concept" {
 			continue
 		}
 		for _, form := range term.Forms {
@@ -277,18 +295,9 @@ func (p *parser) scalarExpressionInScope(current, accumulated bool) *rawScalar {
 		r := s.ref
 		choices = append(choices, choice{ref: &r, end: s.end})
 	}
-	for _, t := range p.v.Terms {
-		_, unary := unaryIntegerParticipant(t)
-		_, _, parameterized := parameterizedIntegerParticipants(t)
-		if !unary && !parameterized {
-			continue
-		}
-		for _, form := range t.Forms {
-			p.pos = start
-			if p.eat(form) {
-				choices = append(choices, choice{concept: &termUse{term: t, origin: p.span(start)}, end: p.pos})
-			}
-		}
+	for _, match := range p.lexicalTermMatches(start, categoryEligible("integer_concept")) {
+		p.pos = match.end
+		choices = append(choices, choice{concept: &termUse{term: match.term, origin: p.span(start)}, end: match.end})
 	}
 	p.pos = start
 	if len(choices) != 1 {
@@ -405,16 +414,9 @@ func (p *parser) integerRef() rawRef {
 	for _, scalar := range p.scalarChoices(start) {
 		choices = append(choices, choice{ref: scalar.ref, end: scalar.end})
 	}
-	for _, term := range p.v.Terms {
-		if term.Category != "integer_concept" {
-			continue
-		}
-		for _, form := range term.Forms {
-			p.pos = start
-			if p.eat(form) {
-				choices = append(choices, choice{concept: &termUse{term: term, origin: p.span(start)}, end: p.pos})
-			}
-		}
+	for _, match := range p.lexicalTermMatches(start, categoryEligible("integer_concept")) {
+		p.pos = match.end
+		choices = append(choices, choice{concept: &termUse{term: match.term, origin: p.span(start)}, end: match.end})
 	}
 	p.pos = start
 	if len(choices) != 1 {
@@ -425,6 +427,8 @@ func (p *parser) integerRef() rawRef {
 				d.Candidates = append(d.Candidates, Candidate{ID: prep.diagnosticID, Declaration: prep.resultOrigin})
 			} else if len(c.ref.ids) == 1 {
 				d.Candidates = append(d.Candidates, Candidate{ID: c.ref.ids[0], Declaration: Origin{Kind: "context", Path: "inputs." + c.ref.ids[0]}})
+			} else if c.concept != nil {
+				d.Candidates = append(d.Candidates, Candidate{ID: c.concept.term.ID, Declaration: vo(c.concept.term)})
 			}
 		}
 		if p.err == nil {
@@ -459,11 +463,15 @@ func (r *resolver) conditionComparison(atom *rawTest, value Reference) (*Node, e
 	r.sequenceBindings = nil
 	defer func() { r.sequenceBindings = outerBindings }()
 	expression := atom.ref.integer
+	sourceRole, compatible := sequenceIntegerParticipant(expression.concept.term)
+	if !compatible || expression.concept.term.Realization == nil {
+		return nil, &Diagnostic{Category: "type", Message: "integer comparison operand requires a sequence-consuming integer concept", At: expression.concept.origin}
+	}
 	source, err := r.participant(expression.source, "sequence<int64>")
 	if err != nil {
 		return nil, err
 	}
-	producer, err := r.instantiate(*expression.concept.term.Realization, map[string]Reference{"source": source}, expression.concept.origin)
+	producer, err := r.instantiate(*expression.concept.term.Realization, map[string]Reference{sourceRole: source}, expression.concept.origin)
 	if err != nil {
 		return nil, err
 	}

@@ -1,0 +1,1 @@
+Return the sum of the value at position the difference of the next position and one using checked subtraction in the completed table and the value at position the difference of the next position and the sum of one and one using checked addition using checked subtraction in the completed table using checked addition.

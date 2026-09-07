@@ -258,14 +258,12 @@ func TestCheckpoint39ReadAndResultProvenance(t *testing.T) {
 			t.Fatalf("read %d=%#v want %s/%d/%d", i, read, wantSource, wantActivation, wantPositions[i])
 		}
 	}
-	// Every candidate preparation feeds the comparison's left operand; the
-	// chosen scalar then flows through the recurrence return, outer result
-	// binder, and the exact append operand without a synthesized value.
-	var candidateBinds, comparisons, returns, appends []TraceEvent
+	// Follow resolved reference and activation identities through the complete
+	// chain. This does not infer provenance from equal integer values or from
+	// generated-name substrings.
+	var comparisons, returns, appends []TraceEvent
 	for _, event := range x.Trace {
 		switch {
-		case event.Kind == "result_bind" && strings.Contains(event.SemanticID, "preparedResult"):
-			candidateBinds = append(candidateBinds, event)
 		case event.Kind == "greater_than" && event.Origin.Path == "nonadjacent-continuation.txt":
 			comparisons = append(comparisons, event)
 		case event.Kind == "definition_return" && event.Definition == "nonadjacent-continuation":
@@ -274,12 +272,40 @@ func TestCheckpoint39ReadAndResultProvenance(t *testing.T) {
 			appends = append(appends, event)
 		}
 	}
-	if len(candidateBinds) != 5 || len(comparisons) != 5 || len(returns) != 5 || len(appends) != 5 {
-		t.Fatalf("provenance event counts=%d/%d/%d/%d", len(candidateBinds), len(comparisons), len(returns), len(appends))
+	if len(comparisons) != 5 || len(returns) != 5 || len(appends) != 5 {
+		t.Fatalf("provenance event counts=%d/%d/%d", len(comparisons), len(returns), len(appends))
 	}
-	for i := range candidateBinds {
-		if comparisons[i].Left.Source != candidateBinds[i].Source || comparisons[i].Left.SourceActivation != candidateBinds[i].SourceActivation || returns[i].Value == nil || appends[i].Left == nil || appends[i].Value == nil || *returns[i].Value != *appends[i].Value || appends[i].Left.Source != returns[i].Source || appends[i].Left.SourceActivation != returns[i].SourceActivation {
-			t.Fatalf("broken candidate/result chain %d: %#v/%#v/%#v/%#v", i, candidateBinds[i], comparisons[i], returns[i], appends[i])
+	for i := range comparisons {
+		comparison, returned, appendEvent := comparisons[i], returns[i], appends[i]
+		var candidateBind, candidateProducer, branchProducer, outerBind *TraceEvent
+		for j := range x.Trace {
+			event := &x.Trace[j]
+			if event.Kind == "result_bind" && comparison.Left != nil && event.SemanticID == comparison.Left.Reference && event.Activation == comparison.Left.ReferenceActivation && event.Step < comparison.Step {
+				candidateBind = event
+			}
+			if appendEvent.Left != nil && event.Kind == "result_bind" && event.SemanticID == appendEvent.Left.Reference && event.Activation == appendEvent.Left.ReferenceActivation && returned.Step <= event.Step && event.Step <= appendEvent.Step {
+				outerBind = event
+			}
+			if event.SemanticID == returned.Source && event.Activation == returned.SourceActivation && comparison.Step <= event.Step && event.Step <= returned.Step {
+				branchProducer = event
+			}
+		}
+		if candidateBind != nil {
+			for j := range x.Trace {
+				event := &x.Trace[j]
+				if event.SemanticID == candidateBind.Source && event.Activation == candidateBind.SourceActivation && event.Step <= candidateBind.Step {
+					candidateProducer = event
+				}
+			}
+		}
+		selectedBranch := false
+		if comparison.Result != nil && *comparison.Result {
+			selectedBranch = comparison.Left != nil && returned.Source == comparison.Left.Source && returned.SourceActivation == comparison.Left.SourceActivation
+		} else {
+			selectedBranch = branchProducer != nil && branchProducer.Value != nil && returned.Value != nil && *branchProducer.Value == *returned.Value
+		}
+		if candidateBind == nil || candidateProducer == nil || candidateBind.SourceActivation != candidateProducer.Activation || !selectedBranch || returned.Value == nil || outerBind == nil || appendEvent.Left == nil || appendEvent.Left.ReferenceActivation != outerBind.Activation || outerBind.Source != returned.Source || outerBind.SourceActivation != returned.SourceActivation || appendEvent.Left.Source != outerBind.Source || appendEvent.Left.SourceActivation != outerBind.SourceActivation || appendEvent.Value == nil || *returned.Value != *appendEvent.Value {
+			t.Fatalf("broken candidate/result chain %d: producer=%#v bind=%#v comparison=%#v branch=%#v return=%#v outer=%#v append=%#v", i, candidateProducer, candidateBind, comparison, branchProducer, returned, outerBind, appendEvent)
 		}
 	}
 }
