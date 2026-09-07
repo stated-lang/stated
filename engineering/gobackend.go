@@ -77,13 +77,13 @@ func CompileGo(c *Composition) ([]byte, error) {
 	if c == nil || c.Body == nil {
 		return nil, &Diagnostic{Category: "backend_unsupported", Message: "missing resolved body", Reference: "body", At: Origin{Kind: "composition"}}
 	}
-	if c.Body.Type != "int64" && c.Body.Type != "sequence<int64>" {
+	if c.Body.Type != "int64" && c.Body.Type != "sequence<int64>" && c.Body.Type != "pair<int64,int64>" {
 		return nil, g.unsupported(c.Body, "body", "root result type "+c.Body.Type)
 	}
 	g.rootTyp = c.Body.Type
 	seenInputs := map[string]bool{}
 	for i, input := range c.Inputs {
-		if input.Type != "int64" && input.Type != "sequence<int64>" {
+		if input.Type != "int64" && input.Type != "sequence<int64>" && input.Type != "pair<int64,int64>" {
 			return nil, &Diagnostic{Category: "backend_unsupported", Message: "runtime input type " + input.Type, Reference: fmt.Sprintf("inputs[%d]", i), At: Origin{Kind: "context", Path: "inputs." + input.ID}}
 		}
 		id := "input:" + input.ID
@@ -147,11 +147,11 @@ func (g *goEmitter) inspect(n *Node, path string, repetitions []string) error {
 	bad := func(s string) error { return g.unsupported(n, path, s) }
 	switch n.Kind {
 	case "value_scope":
-		if n.ID == "" || n.Rule == nil || !(n.Type == "sequence<int64>" && n.Rule.Value == "copy_on_return" || n.Type == "int64" && n.Rule.Value == "copy_value") {
+		if n.ID == "" || n.Rule == nil || !(n.Type == "sequence<int64>" && n.Rule.Value == "copy_on_return" || (n.Type == "int64" || n.Type == "pair<int64,int64>") && n.Rule.Value == "copy_value") {
 			return bad("unsupported value scope contract")
 		}
 	case "bind_result":
-		if n.Binder == nil || len(n.Items) != 2 || (n.Binder.Type != "int64" && n.Binder.Type != "sequence<int64>" && n.Binder.Type != "boolean") || n.Items[0] == nil || n.Items[0].Type != n.Binder.Type || n.Items[1] == nil || n.Items[1].Type != n.Type {
+		if n.Binder == nil || len(n.Items) != 2 || (n.Binder.Type != "int64" && n.Binder.Type != "sequence<int64>" && n.Binder.Type != "boolean" && n.Binder.Type != "pair<int64,int64>") || n.Items[0] == nil || n.Items[0].Type != n.Binder.Type || n.Items[1] == nil || n.Items[1].Type != n.Type {
 			return bad("incompatible result binding")
 		}
 	case "sequence":
@@ -159,7 +159,7 @@ func (g *goEmitter) inspect(n *Node, path string, repetitions []string) error {
 			return bad("unsupported sequence ordering")
 		}
 	case "definition_instance":
-		if n.Instance == nil || len(n.Items) != 1 || n.Items[0] == nil || n.Items[0].Type != n.Type || (n.Type != "int64" && n.Type != "sequence<int64>") {
+		if n.Instance == nil || len(n.Items) != 1 || n.Items[0] == nil || n.Items[0].Type != n.Type || (n.Type != "int64" && n.Type != "sequence<int64>" && n.Type != "pair<int64,int64>") {
 			return bad("unsupported ordinary definition instance")
 		}
 		repetitions = nil
@@ -182,10 +182,14 @@ func (g *goEmitter) inspect(n *Node, path string, repetitions []string) error {
 			return bad("unsupported sequence insertion")
 		}
 	case "create_accumulator":
-		if n.Type != "unit" || n.Binder == nil || n.Binder.Type != "int64" || n.Target == "" || (n.Integer == nil) == (n.Source == nil) {
-			return bad("unsupported integer accumulator")
+		if n.Type != "unit" || n.Binder == nil || (n.Binder.Type != "int64" && n.Binder.Type != "pair<int64,int64>") || n.Target == "" || (n.Integer == nil) == (n.Source == nil) || n.Integer != nil && n.Binder.Type != "int64" || n.Source != nil && n.Source.Type != n.Binder.Type {
+			return bad("unsupported accumulator")
 		}
 		g.owned[n.Target] = append(g.owned[n.Target], n)
+	case "replace_accumulator":
+		if n.Type != "unit" || n.Source == nil || (n.Source.Type != "int64" && n.Source.Type != "pair<int64,int64>") || n.Right == nil || n.Right.Type != n.Source.Type || len(n.Items) != 0 {
+			return bad("unsupported accumulator replacement")
+		}
 	case "checked_add_store":
 		if n.Type != "unit" || n.Source == nil || n.Source.Type != "int64" || n.Left == nil || n.Left.Type != "int64" || len(n.Items) != 1 || n.Items[0] == nil || n.Items[0].Type != "int64" || n.Rule == nil || n.Rule.Value != "checked_int64_add" {
 			return bad("unsupported accumulator update")
@@ -198,10 +202,12 @@ func (g *goEmitter) inspect(n *Node, path string, repetitions []string) error {
 		if n.Type != "int64" || n.Source == nil || n.Source.Type != "int64" {
 			return bad("invalid integer reference")
 		}
-	case "checked_add_value", "checked_subtract_value":
+	case "checked_add_value", "checked_subtract_value", "checked_divide_value":
 		want := "checked_int64_add"
 		if n.Kind == "checked_subtract_value" {
 			want = "checked_int64_subtract"
+		} else if n.Kind == "checked_divide_value" {
+			want = "checked_int64_divide_toward_zero"
 		}
 		if n.Type != "int64" || len(n.Items) != 2 || n.Items[0] == nil || n.Items[0].Type != "int64" || n.Items[1] == nil || n.Items[1].Type != "int64" || n.Rule == nil || n.Rule.Value != want {
 			return bad("unsupported checked arithmetic contract")
@@ -236,6 +242,22 @@ func (g *goEmitter) inspect(n *Node, path string, repetitions []string) error {
 		}
 		if n.Type != "unit" || n.Target == "" || !found {
 			return bad("iteration exit target is not an enclosing backend repetition")
+		}
+	case "return_pair":
+		if n.Type != "pair<int64,int64>" || n.Source == nil || n.Source.Type != n.Type {
+			return bad("invalid pair reference")
+		}
+	case "construct_pair":
+		if n.Type != "pair<int64,int64>" || len(n.Items) != 2 || n.Items[0] == nil || n.Items[0].Type != "int64" || n.Items[1] == nil || n.Items[1].Type != "int64" {
+			return bad("invalid pair construction")
+		}
+	case "first_component", "second_component":
+		if n.Type != "int64" || len(n.Items) != 1 || n.Items[0] == nil || n.Items[0].Type != "pair<int64,int64>" {
+			return bad("invalid pair projection")
+		}
+	case "not":
+		if n.Type != "boolean" || len(n.Items) != 1 || n.Items[0] == nil || n.Items[0].Type != "boolean" {
+			return bad("invalid boolean negation")
 		}
 	default:
 		return bad("unsupported node kind: " + n.Kind)
@@ -284,6 +306,8 @@ func goType(typ string) string {
 		return "bool"
 	case "sequence<int64>":
 		return "[]int64"
+	case "pair<int64,int64>":
+		return "pair"
 	default:
 		return "struct{}"
 	}
@@ -304,6 +328,9 @@ func (g *goEmitter) next(n *Node, suffix string) string {
 func (g *goEmitter) zero() string {
 	if g.rootTyp == "sequence<int64>" {
 		return "nil"
+	}
+	if g.rootTyp == "pair<int64,int64>" {
+		return "pair{}"
 	}
 	return "0"
 }
@@ -337,7 +364,7 @@ func (g *goEmitter) enterScope(b *bytes.Buffer, parent *goScope, id string, boun
 		if declaration.Kind == "create_store" {
 			semanticID, typ = declaration.Store.ID, "sequence<int64>"
 		} else {
-			semanticID, typ = declaration.Binder.ID, "int64"
+			semanticID, typ = declaration.Binder.ID, declaration.Binder.Type
 		}
 		if _, exists := s.values[semanticID]; exists {
 			return nil, g.unsupported(declaration, g.paths[declaration], "duplicate private binding in resolved owner: "+semanticID)
@@ -392,7 +419,7 @@ func (g *goEmitter) emitValue(b *bytes.Buffer, n *Node, env *goScope) (string, e
 		v := g.next(n, "integer")
 		fmt.Fprintf(b, "%s:=%s\n", v, ref.name)
 		return v, nil
-	case "checked_add_value", "checked_subtract_value":
+	case "checked_add_value", "checked_subtract_value", "checked_divide_value":
 		left, err := g.emitValue(b, n.Items[0], env)
 		if err != nil {
 			return "", err
@@ -401,10 +428,20 @@ func (g *goEmitter) emitValue(b *bytes.Buffer, n *Node, env *goScope) (string, e
 		if err != nil {
 			return "", err
 		}
-		if n.Kind == "checked_subtract_value" {
+		if n.Kind == "checked_subtract_value" || n.Kind == "checked_divide_value" {
 			g.charge(b, n)
 		}
-		v, ok := g.next(n, "arithmetic"), g.next(n, "ok")
+		v := g.next(n, "arithmetic")
+		if n.Kind == "checked_divide_value" {
+			fmt.Fprintf(b, "if %s==0{", right)
+			g.fail(b, n, "execution_division_by_zero", "checked signed-int64 division by zero")
+			fmt.Fprint(b, "}\n")
+			fmt.Fprintf(b, "if %s==math.MinInt64&&%s==int64(-1){", left, right)
+			g.fail(b, n, "execution_overflow", "checked signed-int64 division overflow")
+			fmt.Fprintf(b, "}\n%s:=%s/%s\n", v, left, right)
+			return v, nil
+		}
+		ok := g.next(n, "ok")
 		helper, msg := "checkedAdd", "checked signed-int64 addition overflow"
 		if n.Kind == "checked_subtract_value" {
 			helper, msg = "checkedSub", "checked signed-int64 subtraction overflow"
@@ -448,6 +485,46 @@ func (g *goEmitter) emitValue(b *bytes.Buffer, n *Node, env *goScope) (string, e
 		}
 		v := g.next(n, "condition")
 		fmt.Fprintf(b, "%s:=%s>%s\n", v, left.name, right.name)
+		return v, nil
+	case "return_pair":
+		ref, err := g.binding(env, n.Source, n)
+		if err != nil {
+			return "", err
+		}
+		v := g.next(n, "pair")
+		fmt.Fprintf(b, "%s:=%s\n", v, ref.name)
+		return v, nil
+	case "construct_pair":
+		first, err := g.emitValue(b, n.Items[0], env)
+		if err != nil {
+			return "", err
+		}
+		second, err := g.emitValue(b, n.Items[1], env)
+		if err != nil {
+			return "", err
+		}
+		v := g.next(n, "pair")
+		fmt.Fprintf(b, "%s:=pair{First:%s,Second:%s}\n", v, first, second)
+		return v, nil
+	case "first_component", "second_component":
+		p, err := g.emitValue(b, n.Items[0], env)
+		if err != nil {
+			return "", err
+		}
+		field := "First"
+		if n.Kind == "second_component" {
+			field = "Second"
+		}
+		v := g.next(n, "component")
+		fmt.Fprintf(b, "%s:=%s.%s\n", v, p, field)
+		return v, nil
+	case "not":
+		value, err := g.emitValue(b, n.Items[0], env)
+		if err != nil {
+			return "", err
+		}
+		v := g.next(n, "condition")
+		fmt.Fprintf(b, "%s:=!%s\n", v, value)
 		return v, nil
 	case "return_value":
 		src, err := g.binding(env, n.Source, n)
@@ -595,6 +672,20 @@ func (g *goEmitter) emitUnit(b *bytes.Buffer, n *Node, env *goScope) error {
 			fmt.Fprintf(b, "%s=%s\n", accumulator.name, initial.name)
 		}
 		return nil
+	case "replace_accumulator":
+		accumulator, err := g.binding(env, n.Source, n)
+		if err != nil {
+			return err
+		}
+		if !accumulator.mutable {
+			return g.unsupported(n, g.paths[n], "resolved accumulator is immutable: "+n.Source.ID)
+		}
+		updated, err := g.binding(env, n.Right, n)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(b, "%s=%s // direct atomic accumulator replacement\n", accumulator.name, updated.name)
+		return nil
 	case "checked_add_store":
 		accumulator, err := g.binding(env, n.Source, n)
 		if err != nil {
@@ -622,6 +713,7 @@ func (g *goEmitter) emitUnit(b *bytes.Buffer, n *Node, env *goScope) error {
 		}
 		item := g.next(n, "occurrence")
 		fmt.Fprintf(b, "for _,%s:=range %s{\n", item, source.name)
+		fmt.Fprintf(b, "_=%s // an authored count traversal need not read the occurrence value\n", item)
 		g.charge(b, n)
 		loop := &goScope{parent: env, id: n.ID, values: map[string]goBinding{n.Binder.ID: {name: item, typ: "int64"}}, controls: map[string]string{}}
 		fmt.Fprintf(b, "// binding %s -> %s\n", n.Binder.ID, item)
@@ -695,6 +787,8 @@ import("bytes";"encoding/json";"flag";"fmt";"io";"math";"os";"sort")
 type span struct{Start int ` + "`json:\"start\"`" + `;End int ` + "`json:\"end\"`" + `;Line int ` + "`json:\"line\"`" + `;Column int ` + "`json:\"column\"`" + `}
 type origin struct{Kind string ` + "`json:\"kind\"`" + `;Path string ` + "`json:\"path,omitempty\"`" + `;Span *span ` + "`json:\"span,omitempty\"`" + `}
 type diagnostic struct{Category string ` + "`json:\"category\"`" + `;Message string ` + "`json:\"message\"`" + `;Reference string ` + "`json:\"reference,omitempty\"`" + `;At origin ` + "`json:\"at\"`" + `}
+type pair struct{First int64;Second int64}
+func(p pair)MarshalJSON()([]byte,error){return json.Marshal([2]int64{p.First,p.Second})}
 type runtime struct{steps,budget uint64}
 func(r *runtime)fail(cat,msg string,at origin,path string)*diagnostic{return &diagnostic{Category:cat,Message:msg,Reference:path,At:at}}
 func(r *runtime)charge(at origin,path string)*diagnostic{if r.steps>=r.budget{return r.fail("execution_budget",fmt.Sprintf("execution step budget exhausted after %d steps",r.steps),at,path)};r.steps++;return nil}
@@ -718,6 +812,8 @@ func (g *goEmitter) main(b *bytes.Buffer) {
 			fmt.Fprintf(b, "if bytes.Equal(bytes.TrimSpace(x),[]byte(\"null\"))||json.Unmarshal(x,&%s)!=nil{report(inputError(%s,\"expected signed 64-bit integer\"));os.Exit(1)}", binding.name, q(in.ID))
 		case "sequence<int64>":
 			fmt.Fprintf(b, "var es []json.RawMessage;if len(bytes.TrimSpace(x))==0||bytes.TrimSpace(x)[0]!='['||json.Unmarshal(x,&es)!=nil{report(inputError(%s,\"expected integer sequence\"));os.Exit(1)};%s=make([]int64,len(es));for i,z:=range es{if bytes.Equal(bytes.TrimSpace(z),[]byte(\"null\"))||json.Unmarshal(z,&%s[i])!=nil{report(inputError(%s,fmt.Sprintf(\"element %%d must be a signed 64-bit integer\",i)));os.Exit(1)}}", q(in.ID), binding.name, binding.name, q(in.ID))
+		case "pair<int64,int64>":
+			fmt.Fprintf(b, "var es []json.RawMessage;if len(bytes.TrimSpace(x))==0||bytes.TrimSpace(x)[0]!='['||json.Unmarshal(x,&es)!=nil||len(es)!=2{report(inputError(%s,\"expected exactly two signed 64-bit integers\"));os.Exit(1)};var pairValues [2]int64;for i,z:=range es{if bytes.Equal(bytes.TrimSpace(z),[]byte(\"null\"))||json.Unmarshal(z,&pairValues[i])!=nil{report(inputError(%s,fmt.Sprintf(\"component %%d must be a signed 64-bit integer\",i)));os.Exit(1)}};%s=pair{First:pairValues[0],Second:pairValues[1]}", q(in.ID), q(in.ID), binding.name)
 		}
 		fmt.Fprint(b, ";delete(raw,"+q(in.ID)+")};")
 	}
@@ -729,8 +825,10 @@ func (g *goEmitter) main(b *bytes.Buffer) {
 	fmt.Fprint(b, ");if d!=nil{report(d);os.Exit(1)};")
 	if g.c.Body.Type == "int64" {
 		fmt.Fprint(b, "encode(struct{ResultType string `json:\"result_type\"`;Result int64 `json:\"result\"`;Steps uint64 `json:\"steps\"`}{\"int64\",out,r.steps})")
-	} else {
+	} else if g.c.Body.Type == "sequence<int64>" {
 		fmt.Fprint(b, "encode(struct{ResultType string `json:\"result_type\"`;Result []int64 `json:\"result\"`;Steps uint64 `json:\"steps\"`}{\"sequence<int64>\",out,r.steps})")
+	} else {
+		fmt.Fprint(b, "encode(struct{ResultType string `json:\"result_type\"`;Result pair `json:\"result\"`;Steps uint64 `json:\"steps\"`}{\"pair<int64,int64>\",out,r.steps})")
 	}
 	fmt.Fprint(b, "}\n")
 }

@@ -1,0 +1,1 @@
+Return the quotient of the first component of the input pair and the second component of the input pair using checked division.
