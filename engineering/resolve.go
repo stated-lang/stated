@@ -908,7 +908,7 @@ func (r *resolver) resolveScalarExpressionWithState(x *rawScalar, current, state
 			if x.sequence == nil {
 				return nil, &Diagnostic{Category: "syntax", Message: "parameterized integer concept requires a sequence source", At: x.origin}
 			}
-			if x.sequence.expr != nil && x.sequence.expr.concept != nil {
+			if x.sequence.expr != nil && (x.sequence.expr.concept != nil || x.sequence.expr.construction) {
 				return nil, &Diagnostic{Category: "type", Message: "parameterized integer concept source must be an existing sequence reference; prepare computed sequence expressions first", At: x.sequence.origin}
 			}
 			source, err := r.participant(*x.sequence, "sequence<int64>")
@@ -926,7 +926,7 @@ func (r *resolver) resolveScalarExpressionWithState(x *rawScalar, current, state
 		}
 	}
 	if x.sequence != nil {
-		if x.sequence.expr != nil && x.sequence.expr.concept != nil {
+		if x.sequence.expr != nil && (x.sequence.expr.concept != nil || x.sequence.expr.construction) {
 			return nil, &Diagnostic{Category: "type", Message: x.observation + " sequence source must be an existing sequence reference; prepare computed sequence expressions first", At: x.sequence.origin}
 		}
 		source, err := r.participant(*x.sequence, "sequence<int64>")
@@ -1185,6 +1185,23 @@ func (r *resolver) resolvePreparations(d *rawDocument) error {
 			}
 			binder := Binder{ID: r.id("preparedResult"), Type: "int64", Origin: prep.resultOrigin}
 			ref := Reference{ID: binder.ID, Type: "int64", Origin: prep.resultOrigin}
+			r.prepared = append(r.prepared, resolvedPreparation{producer: producer, binder: binder, reference: ref, origin: prep.origin, diagnosticID: prep.diagnosticID})
+			continue
+		}
+		if prep.expression.expr != nil && prep.expression.expr.construction {
+			_, err := r.participant(prep.expression, "sequence<int64>")
+			if err != nil {
+				r.sequenceBindings = outer
+				return err
+			}
+			if len(r.sequenceBindings) != 1 {
+				r.sequenceBindings = outer
+				return &Diagnostic{Category: "definition_binding", Message: "constructed-sequence preparation requires one completed sequence result", At: prep.resultOrigin}
+			}
+			producer := r.sequenceBindings[0].producer
+			r.sequenceBindings = outer
+			binder := Binder{ID: r.id("preparedResult"), Type: "sequence<int64>", Origin: prep.resultOrigin}
+			ref := Reference{ID: binder.ID, Type: binder.Type, Origin: prep.resultOrigin}
 			r.prepared = append(r.prepared, resolvedPreparation{producer: producer, binder: binder, reference: ref, origin: prep.origin, diagnosticID: prep.diagnosticID})
 			continue
 		}

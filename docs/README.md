@@ -6,8 +6,8 @@ This index separates current entry points, historical checkpoint records, and de
 
 - [README](../README.md) — project overview, commands, and public entry points.
 - [Checkpoint 1 language specification](checkpoints/checkpoint-1/SPEC.md) — grammar and behavior of the original expression language.
-- [Latest checkpoint](checkpoints/checkpoint-39/CHECKPOINT-39.md) — input-dependent append-only recurrence tabulation.
-- [Latest execution evidence](checkpoints/checkpoint-39/EXECUTION.md) — checkpoint 39 runtime and verification coverage.
+- [Latest checkpoint](checkpoints/checkpoint-42/CHECKPOINT-42.md) — immutable sequence construction from scalar expressions.
+- [Latest execution evidence](checkpoints/checkpoint-42/EXECUTION.md) — checkpoint 42 runtime and verification coverage.
 
 ## Checkpoint history
 
@@ -53,6 +53,9 @@ This index separates current entry points, historical checkpoint records, and de
 | 37 | [Checkpoint 37](checkpoints/checkpoint-37/CHECKPOINT-37.md) | [Execution](checkpoints/checkpoint-37/EXECUTION.md) |
 | 38 | [Checkpoint 38](checkpoints/checkpoint-38/CHECKPOINT-38.md) | [Execution](checkpoints/checkpoint-38/EXECUTION.md) |
 | 39 | [Checkpoint 39](checkpoints/checkpoint-39/CHECKPOINT-39.md) | [Execution](checkpoints/checkpoint-39/EXECUTION.md) |
+| 40 | [Checkpoint 40](checkpoints/checkpoint-40/CHECKPOINT-40.md) | [Execution](checkpoints/checkpoint-40/EXECUTION.md) |
+| 41 | [Checkpoint 41](checkpoints/checkpoint-41/CHECKPOINT-41.md) | [Execution](checkpoints/checkpoint-41/EXECUTION.md) |
+| 42 | [Checkpoint 42](checkpoints/checkpoint-42/CHECKPOINT-42.md) | [Execution](checkpoints/checkpoint-42/EXECUTION.md) |
 
 ## Proposals and reviews
 

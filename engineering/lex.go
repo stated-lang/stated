@@ -305,6 +305,20 @@ func distinctCandidates(candidates []Candidate) []Candidate {
 // top-level concept; sequence preparations retain only their concept forms.
 func (p *parser) preparationExpression() rawPreparation {
 	start := p.pos
+	// Construction preparation has one deliberately bounded public result form.
+	// Parsing still goes through sequenceRef so matching context, concept, and
+	// result-reference declarations compete before any type is considered.
+	if p.matches("an empty sequence") || p.matches("the sequence consisting of") {
+		ref := p.sequenceRef(false)
+		if p.err != nil {
+			return rawPreparation{}
+		}
+		if ref.expr == nil || !ref.expr.construction {
+			p.fail("type", "constructed-sequence preparation requires a sequence construction", ref.text, ref.origin)
+			return rawPreparation{}
+		}
+		return rawPreparation{expression: ref, resultType: "sequence<int64>", resultForms: []string{"that constructed sequence"}, resultOrigin: ref.origin}
+	}
 	choices := p.lexicalTermMatches(start, func(term Term) bool {
 		return term.Category == "sequence_concept" || term.Category == "integer_concept"
 	})

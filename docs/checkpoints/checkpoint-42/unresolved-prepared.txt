@@ -1,0 +1,1 @@
+Collect the values in that constructed sequence in encounter order into a fresh sequence. Retain every occurrence.

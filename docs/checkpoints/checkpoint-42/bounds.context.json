@@ -1,0 +1,1 @@
+{"inputs":[{"id":"initial","forms":["the initial value"],"type":"int64"},{"id":"increment","forms":["the increment"],"type":"int64"},{"id":"input","forms":["the input sequence"],"type":"sequence<int64>"}]}

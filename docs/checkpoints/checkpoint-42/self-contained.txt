@@ -1,0 +1,1 @@
+First compute the nonadjacent optimum of the input sequence. Then sum the sequence consisting of that computed value values in encounter order. Include every occurrence.

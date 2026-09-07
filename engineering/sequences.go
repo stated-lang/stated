@@ -1,15 +1,37 @@
 package engineering
 
-// A sequence expression is either an ordinary context reference (rawRef.ids),
-// a concept with its grammatical participants, or a reference to a visible result.
-// Nested operands do not export their own result into the enclosing discourse.
+// A sequence expression is an ordinary context reference (rawRef.ids), a
+// concept with its grammatical participants, a reference to a visible result,
+// or the bounded scalar-element construction. Nested operands do not export
+// their own result into the enclosing discourse.
 type rawSequence struct {
 	concept        *termUse
+	elements       []*rawScalar
+	construction   bool
 	source         rawRef
 	parameter      rawRef
 	referenceTerms []string
 	rowPosition    *rawScalar
 	nestedSource   *rawRef
+}
+
+// sequenceConstruction recognizes one bounded, structured grammar family.
+// It is probed alongside every other sequence-expression interpretation; the
+// caller, rather than this helper, applies the normal ambiguity rule.
+func (p *parser) sequenceConstruction(start int) (rawRef, bool) {
+	if p.eat("an empty sequence") {
+		return rawRef{text: "an empty sequence", origin: p.span(start), expr: &rawSequence{construction: true}}, true
+	}
+	p.pos = start
+	if !p.eat("the sequence consisting of") {
+		p.pos = start
+		return rawRef{}, false
+	}
+	elements := []*rawScalar{p.scalarExpression(false)}
+	for p.err == nil && p.eat("followed by") {
+		elements = append(elements, p.scalarExpression(false))
+	}
+	return rawRef{text: "the sequence consisting of", origin: p.span(start), expr: &rawSequence{construction: true, elements: elements}}, true
 }
 
 // parameterizedSequenceParticipants recognizes the existing integer-source
@@ -75,6 +97,16 @@ func (p *parser) sequenceRef(group bool) rawRef {
 	}
 	choices := []choice{}
 	var rowErr error
+	var constructionErr error
+	constructionProbe := *p
+	constructionProbe.pos, constructionProbe.err = start, nil
+	if construction, matched := constructionProbe.sequenceConstruction(start); matched {
+		if constructionProbe.err == nil {
+			choices = append(choices, choice{ref: construction, end: constructionProbe.pos})
+		} else {
+			constructionErr = constructionProbe.err
+		}
+	}
 	probe := *p
 	if probe.eat("the sequence at position") {
 		position := probe.scalarExpression(false)
@@ -154,7 +186,7 @@ func (p *parser) sequenceRef(group bool) rawRef {
 			if choices[i].ref.prepared > 0 {
 				prep = &choices[i]
 			}
-			if choices[i].ref.expr != nil && choices[i].ref.expr.concept == nil && choices[i].ref.expr.rowPosition == nil {
+			if choices[i].ref.expr != nil && choices[i].ref.expr.concept == nil && choices[i].ref.expr.rowPosition == nil && !choices[i].ref.expr.construction {
 				family = &choices[i]
 			}
 		}
@@ -168,9 +200,15 @@ func (p *parser) sequenceRef(group bool) rawRef {
 			p.err = rowErr
 			return rawRef{origin: p.at()}
 		}
+		if len(choices) == 0 && constructionErr != nil {
+			p.err = constructionErr
+			return rawRef{origin: p.at()}
+		}
 		d := &Diagnostic{Category: "reference", Message: "sequence participant needs exactly one admitted input, concept, or result phrase", Reference: p.tokens[start].text, At: p.at()}
 		for _, candidate := range choices {
 			switch {
+			case candidate.ref.expr != nil && candidate.ref.expr.construction:
+				d.Candidates = append(d.Candidates, Candidate{ID: "sequence-construction", Declaration: candidate.ref.origin})
 			case candidate.ref.expr != nil && candidate.ref.expr.rowPosition != nil:
 				d.Candidates = append(d.Candidates, Candidate{ID: "row-selection", Declaration: candidate.ref.origin})
 			case candidate.ref.prepared > 0:
@@ -266,6 +304,45 @@ func (r *resolver) participant(raw rawRef, want string) (Reference, error) {
 		return Reference{}, &Diagnostic{Category: "type", Message: "sequence expression cannot supply " + want, At: raw.origin}
 	}
 	x := raw.expr
+	if x.construction {
+		root := &Node{Kind: "value_scope", Type: "sequence<int64>", ID: r.id("constructionScope"), Rule: &Commitment{"copy_on_return", raw.origin}, Origins: []Origin{raw.origin}}
+		store, create := r.create("sequence", raw.origin)
+		store.Owner = root.ID
+		store.Lifetime = Commitment{"private_until_scope_returns", raw.origin}
+		items := []*Node{create}
+		for _, element := range x.elements {
+			outer := r.sequenceBindings
+			r.sequenceBindings = nil
+			producer, err := r.resolveScalarExpressionWithState(element, nil, nil)
+			if err != nil {
+				r.sequenceBindings = outer
+				return Reference{}, err
+			}
+			if producer.Type != "int64" {
+				r.sequenceBindings = outer
+				return Reference{}, &Diagnostic{Category: "type", Message: "sequence construction elements must return int64", At: element.origin}
+			}
+			producer, err = r.bindSequences(r.sequenceBindings, producer)
+			r.sequenceBindings = outer
+			if err != nil {
+				return Reference{}, err
+			}
+			binder := Binder{ID: r.id("constructedElement"), Type: "int64", Origin: element.origin}
+			value := Reference{ID: binder.ID, Type: "int64", Origin: element.origin}
+			appendElement := r.update(store, value, element.origin)
+			bound, err := r.consumeResult(producer, binder, appendElement, element.origin)
+			if err != nil {
+				return Reference{}, err
+			}
+			items = append(items, bound)
+		}
+		storeRef := Reference{ID: store.ID, Type: store.Type, Origin: raw.origin}
+		items = append(items, &Node{Kind: "return_value", Type: store.Type, Source: &storeRef, Rule: &Commitment{"copy_on_return", raw.origin}, Origins: []Origin{raw.origin}})
+		root.Items = items
+		binder := Binder{ID: r.id("constructedSequence"), Type: "sequence<int64>", Origin: raw.origin}
+		r.sequenceBindings = append(r.sequenceBindings, sequenceBinding{root, binder})
+		return Reference{ID: binder.ID, Type: binder.Type, Origin: raw.origin}, nil
+	}
 	if x.rowPosition != nil {
 		source, err := r.input(*x.nestedSource, "sequence<sequence<int64>>")
 		if err != nil {
