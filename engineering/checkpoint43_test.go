@@ -183,12 +183,15 @@ func TestCheckpoint43ConstructedIndexedReadAtConsumer(t *testing.T) {
 		t.Fatalf("construction creates/returns = %d/%d\n%#v", creates, returns, x.Trace)
 	}
 	for _, read := range reads {
+		if read.Left == nil || read.Position == nil {
+			t.Fatalf("indexed read lacks position provenance: %#v", read)
+		}
 		var positionBind, sequenceBind uint64
 		for _, event := range x.Trace {
-			if event.Kind == "result_bind" && strings.Contains(event.SemanticID, "indexedPosition") && event.Step < read.Step {
+			if event.Kind == "result_bind" && event.SemanticID == read.Left.Reference && event.Activation == read.Left.ReferenceActivation && event.Value != nil && *event.Value == int64(*read.Position) {
 				positionBind = event.Step
 			}
-			if event.Kind == "result_bind" && event.ResultType == "sequence<int64>" && event.Step < read.Step {
+			if event.Kind == "result_bind" && event.ResultType == "sequence<int64>" && event.Source == read.Source && event.SourceActivation == read.SourceActivation {
 				sequenceBind = event.Step
 			}
 		}
@@ -271,13 +274,16 @@ func TestCheckpoint43RowSelectionScalarConsumers(t *testing.T) {
 	rows := events36(x, "row_read")
 	reads := indexedEvents(x)
 	for i := range rows {
-		var outerPosition uint64
+		if reads[i].Left == nil || reads[i].Position == nil {
+			t.Fatalf("indexed read lacks position provenance: %#v", reads[i])
+		}
+		var indexedPositionBind uint64
 		for _, event := range x.Trace {
-			if event.Kind == "result_bind" && strings.Contains(event.SemanticID, "indexedPosition") && event.Step < rows[i].Step {
-				outerPosition = event.Step
+			if event.Kind == "result_bind" && event.SemanticID == reads[i].Left.Reference && event.Activation == reads[i].Left.ReferenceActivation && event.Value != nil && *event.Value == int64(*reads[i].Position) {
+				indexedPositionBind = event.Step
 			}
 		}
-		if outerPosition == 0 || rows[i].Step >= reads[i].Step || reads[i].Source != rows[i].Source+"/row/1" || reads[i].SourceActivation != rows[i].Activation || (i > 0 && rows[i].Activation == rows[i-1].Activation) {
+		if indexedPositionBind == 0 || indexedPositionBind >= rows[i].Step || rows[i].Step >= reads[i].Step || reads[i].Source != rows[i].Source+"/row/1" || reads[i].SourceActivation != rows[i].Activation || (i > 0 && rows[i].Activation == rows[i-1].Activation) {
 			t.Fatalf("row provenance/order %d = %#v/%#v", i, rows[i], reads[i])
 		}
 	}

@@ -24,13 +24,12 @@ or scalar expression. Repeated text creates repeated runtime activations. Explic
 preparation remains at its authored boundary and later references reuse its one
 completed identity without copying it.
 
-## Wording correction
+## Fixture specification
 
-Original: “Use an already sorted reference sequence and independently specified
-lower-bound expectations.” This leaves the concrete sample values unspecified.
-Revision used by the public specimen: reference `[1,3,3,7]`, targets `[0,3,8]`,
-expected lower-bound positions `[0,1,4]`. Competing interpretations differ only
-in which sorted reference and targets are chosen. The general rule is that a
+The checkpoint request left the concrete lower-bound inputs independently
+specified. The fixture chooses reference `[1,3,3,7]`, targets `[0,3,8]`, and
+expected lower-bound positions `[0,1,4]`; this is test-data selection, not a
+change to authored wording. The general rule is that a
 lower-bound result is the first position whose value is not less than the target,
 or the sequence length when no such position exists.
 

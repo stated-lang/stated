@@ -4,12 +4,47 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 )
 
 func args(name, context string) []string {
 	return []string{"-source", "../../engineering/testdata/" + name + ".txt", "-context", "../../engineering/testdata/" + context + ".context.json", "-vocabulary", "../../engineering/testdata/vocabulary.json", "-profile", "../../engineering/testdata/profile.json"}
+}
+
+func TestStandaloneGoEmissionCLI(t *testing.T) {
+	dir := t.TempDir()
+	mainFile := filepath.Join(dir, "main.go")
+	call := []string{
+		"-source", "../../docs/checkpoints/checkpoint-42/construction.txt",
+		"-context", "../../docs/checkpoints/checkpoint-42/construction.context.json",
+		"-vocabulary", "../../docs/checkpoints/checkpoint-42/vocabulary.json",
+		"-profile", "../../engineering/testdata/profile.json",
+		"-emit-go", mainFile,
+	}
+	var out, errout bytes.Buffer
+	if code := run(call, &out, &errout); code != 0 || out.Len() != 0 || errout.Len() != 0 {
+		t.Fatalf("emit: code=%d stdout=%q stderr=%q", code, out.String(), errout.String())
+	}
+	bin := filepath.Join(dir, "ordered")
+	if output, err := exec.Command("go", "build", "-o", bin, mainFile).CombinedOutput(); err != nil {
+		t.Fatalf("build: %v %s", err, output)
+	}
+	cmd := exec.Command(bin)
+	cmd.Stdin = bytes.NewBufferString(`{"initial":3,"increment":4}`)
+	result, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		ResultType string  `json:"result_type"`
+		Result     []int64 `json:"result"`
+		Steps      uint64  `json:"steps"`
+	}
+	if err := json.Unmarshal(result, &got); err != nil || got.ResultType != "sequence<int64>" || got.Steps != 35 || len(got.Result) != 3 || got.Result[0] != 3 || got.Result[1] != 8 || got.Result[2] != 3 {
+		t.Fatalf("result: %s (%v)", result, err)
+	}
 }
 func TestCLI(t *testing.T) {
 	for _, tc := range []struct{ name, context string }{{"pairwise", "single"}, {"incremental", "single"}, {"shared-hash", "two"}, {"shared-linear", "two"}, {"membership", "membership"}} {

@@ -28,13 +28,17 @@ func run(args []string, out, errout io.Writer) int {
 	vocab := flags.String("vocabulary", "", "sealed vocabulary JSON")
 	profile := flags.String("profile", "", "selected profile JSON")
 	execute := flags.Bool("execute", false, "execute the resolved body")
+	emitGo := flags.String("emit-go", "", "write a standalone Go program")
 	inputs := flags.String("inputs", "", "runtime input JSON file")
 	trace := flags.Bool("trace", false, "include runtime trace")
 	steps := flags.Uint64("steps", engineering.DefaultStepBudget, "execution step budget")
 	usage := func() int {
-		return report(&engineering.Diagnostic{Category: "usage", Message: "describe -source FILE -context FILE -vocabulary FILE -profile FILE [-execute -inputs FILE [-trace] [-steps N]]", At: engineering.Origin{Kind: "command"}})
+		return report(&engineering.Diagnostic{Category: "usage", Message: "describe -source FILE -context FILE -vocabulary FILE -profile FILE [-execute -inputs FILE [-trace] [-steps N] | -emit-go FILE]", At: engineering.Origin{Kind: "command"}})
 	}
 	if flags.Parse(args) != nil || flags.NArg() != 0 || *source == "" || *context == "" || *vocab == "" || *profile == "" {
+		return usage()
+	}
+	if *execute && *emitGo != "" {
 		return usage()
 	}
 	if *execute {
@@ -77,6 +81,16 @@ func run(args []string, out, errout io.Writer) int {
 	d, e := engineering.Compile(string(b), c, v, p)
 	if e != nil {
 		return report(e)
+	}
+	if *emitGo != "" {
+		generated, err := engineering.CompileGo(d)
+		if err != nil {
+			return report(err)
+		}
+		if err := os.WriteFile(*emitGo, generated, 0o644); err != nil {
+			return report(err)
+		}
+		return 0
 	}
 	var result any = d
 	if *execute {
