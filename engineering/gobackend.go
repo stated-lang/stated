@@ -2,7 +2,6 @@ package engineering
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"fmt"
 	"go/format"
 	"strconv"
@@ -10,49 +9,97 @@ import (
 	"unicode"
 )
 
+// goBinding exists only while emitting. Generated programs use its typed Go
+// identifier directly; they contain no runtime binding environment.
+type goBinding struct {
+	name    string
+	typ     string
+	mutable bool
+}
+
+type goScope struct {
+	parent   *goScope
+	id       string
+	values   map[string]goBinding
+	controls map[string]string
+	boundary bool
+}
+
+func (s *goScope) lookup(id string) (goBinding, bool) {
+	for p := s; p != nil; p = p.parent {
+		if v, ok := p.values[id]; ok {
+			return v, true
+		}
+	}
+	return goBinding{}, false
+}
+
+func (s *goScope) owner(id string) *goScope {
+	for p := s; p != nil; p = p.parent {
+		if p.id == id {
+			return p
+		}
+		if p.boundary {
+			break
+		}
+	}
+	return nil
+}
+
+func (s *goScope) control(id string) (string, bool) {
+	for p := s; p != nil; p = p.parent {
+		if label, ok := p.controls[id]; ok {
+			return label, true
+		}
+		if p.boundary {
+			break
+		}
+	}
+	return "", false
+}
+
 type goEmitter struct {
-	c     *Composition
-	paths map[*Node]string
-	names map[*Node]string
-	order []*Node
+	c       *Composition
+	paths   map[*Node]string
+	order   []*Node
+	serial  int
+	owned   map[string][]*Node
+	input   map[string]goBinding
+	rootTyp string
 }
 
 // CompileGo lowers an already resolved composition into a standalone Go main
-// package. It never parses authored prose and has no interpreter fallback.
+// package. Ordinary definitions are structurally inlined at their call sites.
+// Resolved actual references remain lexical inputs and every invocation gets
+// fresh block-local private storage. There is no interpreter fallback.
 func CompileGo(c *Composition) ([]byte, error) {
-	g := &goEmitter{c: c, paths: map[*Node]string{}, names: map[*Node]string{}}
+	g := &goEmitter{c: c, paths: map[*Node]string{}, owned: map[string][]*Node{}, input: map[string]goBinding{}, rootTyp: "int64"}
 	if c == nil || c.Body == nil {
 		return nil, &Diagnostic{Category: "backend_unsupported", Message: "missing resolved body", Reference: "body", At: Origin{Kind: "composition"}}
 	}
 	if c.Body.Type != "int64" && c.Body.Type != "sequence<int64>" {
 		return nil, g.unsupported(c.Body, "body", "root result type "+c.Body.Type)
 	}
+	g.rootTyp = c.Body.Type
+	seenInputs := map[string]bool{}
 	for i, input := range c.Inputs {
 		if input.Type != "int64" && input.Type != "sequence<int64>" {
 			return nil, &Diagnostic{Category: "backend_unsupported", Message: "runtime input type " + input.Type, Reference: fmt.Sprintf("inputs[%d]", i), At: Origin{Kind: "context", Path: "inputs." + input.ID}}
 		}
+		id := "input:" + input.ID
+		if seenInputs[id] {
+			return nil, &Diagnostic{Category: "backend_unsupported", Message: "duplicate resolved runtime input identity", Reference: fmt.Sprintf("inputs[%d]", i), At: Origin{Kind: "context", Path: "inputs." + input.ID}}
+		}
+		seenInputs[id] = true
+		g.input[id] = goBinding{name: fmt.Sprintf("input_%03d_%s", i+1, goIdent(input.ID)), typ: input.Type}
 	}
 	if err := g.inspect(c.Body, "body", nil); err != nil {
 		return nil, err
 	}
-	for i, n := range g.order {
-		base := n.ID
-		if base == "" && n.Binder != nil {
-			base = n.Binder.ID
-		}
-		if base == "" && n.Store != nil {
-			base = n.Store.ID
-		}
-		if base == "" {
-			base = n.Kind
-		}
-		h := sha256.Sum256([]byte(g.paths[n]))
-		g.names[n] = fmt.Sprintf("node_%s_%03d_%x", goIdent(base), i+1, h[:3])
-	}
 	var out bytes.Buffer
 	g.header(&out)
-	for _, n := range g.order {
-		g.emitNode(&out, n)
+	if err := g.emitRun(&out); err != nil {
+		return nil, err
 	}
 	g.main(&out)
 	formatted, err := format.Source(out.Bytes())
@@ -115,7 +162,6 @@ func (g *goEmitter) inspect(n *Node, path string, repetitions []string) error {
 		if n.Instance == nil || len(n.Items) != 1 || n.Items[0] == nil || n.Items[0].Type != n.Type || (n.Type != "int64" && n.Type != "sequence<int64>") {
 			return bad("unsupported ordinary definition instance")
 		}
-		// Definition instances are a hard boundary for targeted control.
 		repetitions = nil
 	case "traverse":
 		if n.Source == nil || n.Source.Type != "sequence<int64>" || n.Binder == nil || n.Binder.Type != "occurrence<int64>" || n.Order == nil || n.Order.Value != "increasing_position" || n.Relative != nil {
@@ -130,6 +176,7 @@ func (g *goEmitter) inspect(n *Node, path string, repetitions []string) error {
 		if n.Store == nil || n.Store.ID == "" || n.Store.Owner == "" || n.Store.Type != "sequence<int64>" || n.Store.Initial.Value != "empty" || n.Store.Update.Value != "append_all_occurrences" || (n.Store.Lifetime.Value != "private_until_scope_returns" && n.Store.Lifetime.Value != "private_until_check_returns") {
 			return bad("unsupported private sequence store")
 		}
+		g.owned[n.Store.Owner] = append(g.owned[n.Store.Owner], n)
 	case "insert":
 		if n.Source == nil || n.Source.Type != "sequence<int64>" || n.Left == nil || n.Left.Type != "int64" || n.Rule == nil || n.Rule.Value != "synchronous_before_advance" {
 			return bad("unsupported sequence insertion")
@@ -138,6 +185,7 @@ func (g *goEmitter) inspect(n *Node, path string, repetitions []string) error {
 		if n.Type != "unit" || n.Binder == nil || n.Binder.Type != "int64" || n.Target == "" || (n.Integer == nil) == (n.Source == nil) {
 			return bad("unsupported integer accumulator")
 		}
+		g.owned[n.Target] = append(g.owned[n.Target], n)
 	case "checked_add_store":
 		if n.Type != "unit" || n.Source == nil || n.Source.Type != "int64" || n.Left == nil || n.Left.Type != "int64" || len(n.Items) != 1 || n.Items[0] == nil || n.Items[0].Type != "int64" || n.Rule == nil || n.Rule.Value != "checked_int64_add" {
 			return bad("unsupported accumulator update")
@@ -228,158 +276,417 @@ func (g *goEmitter) origin(n *Node) string {
 	return originLiteral(o)
 }
 
-func (g *goEmitter) fn(n *Node) string { return g.names[n] }
-
-func (g *goEmitter) emitNode(b *bytes.Buffer, n *Node) {
-	fmt.Fprintf(b, "func %s(r *runtime, e *frame) (flow, *diagnostic) {\n", g.fn(n))
-	fmt.Fprintf(b, "if d:=r.charge(%s,%s); d!=nil { return flow{},d }\n", g.origin(n), q(g.paths[n]))
-	fail := func(cat, msg string) {
-		fmt.Fprintf(b, "return flow{}, r.fail(%s,%s,%s,%s)\n", q(cat), q(msg), g.origin(n), q(g.paths[n]))
+func goType(typ string) string {
+	switch typ {
+	case "int64":
+		return "int64"
+	case "boolean":
+		return "bool"
+	case "sequence<int64>":
+		return "[]int64"
+	default:
+		return "struct{}"
 	}
-	switch n.Kind {
-	case "integer_literal":
-		fmt.Fprintf(b, "return flow{kind:integerResult, integer:%d},nil\n", *n.Integer)
-	case "integer_value", "return_integer":
-		fmt.Fprintf(b, "c,ok:=e.lookup(%s); if !ok || !c.scalar {", q(n.Source.ID))
-		fail("execution_state", "unbound integer reference: "+n.Source.ID)
-		fmt.Fprint(b, "}; return flow{kind:integerResult,integer:c.intValue()},nil\n")
-	case "checked_add_value", "checked_subtract_value":
-		fmt.Fprintf(b, "l,d:=%s(r,e); if d!=nil{return flow{},d}; rr,d:=%s(r,e); if d!=nil{return flow{},d}; ", g.fn(n.Items[0]), g.fn(n.Items[1]))
-		if n.Kind == "checked_subtract_value" {
-			fmt.Fprintf(b, "if d=r.charge(%s,%s);d!=nil{return flow{},d}; v,ok:=checkedSub(l.integer,rr.integer); if !ok {", g.origin(n), q(g.paths[n]))
-			fail("execution_overflow", "checked signed-int64 subtraction overflow")
-		} else {
-			fmt.Fprint(b, "v,ok:=checkedAdd(l.integer,rr.integer); if !ok {")
-			fail("execution_overflow", "checked signed-int64 addition overflow")
-		}
-		fmt.Fprint(b, "}; return flow{kind:integerResult,integer:v},nil\n")
-	case "sequence_length":
-		fmt.Fprintf(b, "if d:=r.charge(%s,%s);d!=nil{return flow{},d}; c,ok:=e.lookup(%s);if !ok||c.sequence==nil{", g.origin(n), q(g.paths[n]), q(n.Source.ID))
-		fail("execution_state", "unbound sequence reference: "+n.Source.ID)
-		fmt.Fprint(b, "};return flow{kind:integerResult,integer:int64(len(c.sequence.values))},nil\n")
-	case "indexed_read":
-		fmt.Fprintf(b, "p,d:=%s(r,e);if d!=nil{return flow{},d};if d=r.charge(%s,%s);d!=nil{return flow{},d};c,ok:=e.lookup(%s);if !ok||c.sequence==nil{", g.fn(n.Items[0]), g.origin(n), q(g.paths[n]), q(n.Source.ID))
-		fail("execution_state", "unbound sequence reference: "+n.Source.ID)
-		fmt.Fprintf(b, "};if p.integer<0||p.integer>=int64(len(c.sequence.values)){return flow{},r.fail(\"execution_bounds\",fmt.Sprintf(\"indexed-read position %%d is outside sequence length %%d\",p.integer,len(c.sequence.values)),%s,%s)};return flow{kind:integerResult,integer:c.sequence.values[int(p.integer)]},nil\n", g.origin(n), q(g.paths[n]))
-	case "value_scope":
-		fmt.Fprintf(b, "f:=&frame{parent:e,values:map[string]cell{},scope:%s};out,d:=evalItems(r,f,", q(n.ID))
-		g.fnList(b, n.Items)
-		fmt.Fprint(b, ");if d!=nil||out.kind==targetedStop{return out,d};")
-		want := "integerResult"
-		msg := "value scope must return integer"
-		if n.Type == "sequence<int64>" {
-			want, msg = "sequenceResult", "value scope must return sequence"
-		}
-		fmt.Fprintf(b, "if out.kind!=%s{", want)
-		fail("execution_state", msg)
-		fmt.Fprint(b, "};return out,nil\n")
-	case "return_value":
-		fmt.Fprintf(b, "c,ok:=e.lookup(%s);if !ok||c.sequence==nil{", q(n.Source.ID))
-		fail("execution_state", "unbound sequence reference: "+n.Source.ID)
-		fmt.Fprintf(b, "};v:=make([]int64,len(c.sequence.values));for i,x:=range c.sequence.values{if d:=r.charge(%s,%s);d!=nil{return flow{},d};v[i]=x};return flow{kind:sequenceResult,sequence:&sequence{values:v}},nil\n", g.origin(n), q(g.paths[n]))
-	case "bind_result":
-		fmt.Fprintf(b, "v,d:=%s(r,e);if d!=nil||v.kind==targetedStop{return v,d};f:=&frame{parent:e,values:map[string]cell{}};", g.fn(n.Items[0]))
-		switch n.Binder.Type {
-		case "int64":
-			fmt.Fprintf(b, "if v.kind!=integerResult{")
-			fail("execution_state", "binding requires integer result")
-			fmt.Fprintf(b, "};f.values[%s]=cell{scalar:true,integer:v.integer}\n", q(n.Binder.ID))
-		case "sequence<int64>":
-			fmt.Fprint(b, "if v.kind!=sequenceResult{")
-			fail("execution_state", "binding requires sequence result")
-			fmt.Fprintf(b, "};f.values[%s]=cell{sequence:v.sequence}\n", q(n.Binder.ID))
-		case "boolean":
-			fmt.Fprint(b, "if v.kind!=booleanResult{")
-			fail("execution_state", "binding requires boolean result")
-			fmt.Fprintf(b, "};f.values[%s]=cell{booleanValue:true,boolean:v.boolean}\n", q(n.Binder.ID))
-		}
-		fmt.Fprintf(b, "return %s(r,f)\n", g.fn(n.Items[1]))
-	case "sequence":
-		fmt.Fprint(b, "return evalItems(r,e,")
-		g.fnList(b, n.Items)
-		fmt.Fprint(b, ")\n")
-	case "definition_instance":
-		fmt.Fprintf(b, "f:=&frame{parent:e,values:map[string]cell{}};out,d:=%s(r,f);if d!=nil||out.kind==targetedStop{return out,d};", g.fn(n.Items[0]))
-		want := "integerResult"
-		if n.Type == "sequence<int64>" {
-			want = "sequenceResult"
-		}
-		fmt.Fprintf(b, "if out.kind!=%s{", want)
-		fail("execution_state", "definition body must return its declared type")
-		fmt.Fprint(b, "};return out,nil\n")
-	case "traverse":
-		fmt.Fprintf(b, "src,ok:=e.lookup(%s);if !ok||src.sequence==nil{", q(n.Source.ID))
-		fail("execution_state", "unbound sequence reference: "+n.Source.ID)
-		fmt.Fprintf(b, "};f:=&frame{parent:e,values:map[string]cell{},scope:%s};length:=len(src.sequence.values);for i:=0;i<length;i++{if d:=r.charge(%s,%s);d!=nil{return flow{},d};f.values[%s]=cell{scalar:true,integer:src.sequence.values[i]};out,d:=evalItems(r,f,", q(n.ID), g.origin(n), q(g.paths[n]), q(n.Binder.ID))
-		g.fnList(b, n.Items)
-		fmt.Fprint(b, ");if d!=nil{return out,d};if out.kind==targetedStop{if out.target==f{return flow{},nil};return out,nil};if out.kind!=continuation{return out,nil}};return flow{},nil\n")
-	case "repeat":
-		fmt.Fprintf(b, "f:=&frame{parent:e,values:map[string]cell{},scope:%s};for{if d:=r.charge(%s,%s);d!=nil{return flow{},d};out,d:=evalItems(r,f,", q(n.ID), g.origin(n), q(g.paths[n]))
-		g.fnList(b, n.Items)
-		fmt.Fprint(b, ");if d!=nil{return out,d};if out.kind==targetedStop{if out.target==f{return flow{},nil};return out,nil};if out.kind!=continuation{")
-		fail("execution_state", "iteration work must continue or exit")
-		fmt.Fprint(b, "}}\n")
-	case "create_store":
-		fmt.Fprintf(b, "owner:=e.target(%s);if owner==nil{", q(n.Store.Owner))
-		fail("execution_state", "store owner scope is not active")
-		fmt.Fprintf(b, "};if _,ok:=owner.values[%s];ok{", q(n.Store.ID))
-		fail("execution_state", "store declaration already active in owning scope")
-		fmt.Fprintf(b, "};owner.values[%s]=cell{sequence:&sequence{mutable:true,values:[]int64{}}};return flow{},nil\n", q(n.Store.ID))
-	case "insert":
-		fmt.Fprintf(b, "dst,ok:=e.lookup(%s);if !ok||dst.sequence==nil{", q(n.Source.ID))
-		fail("execution_state", "unbound sequence reference: "+n.Source.ID)
-		fmt.Fprint(b, "};if !dst.sequence.mutable{")
-		fail("execution_state", "cannot mutate an input sequence")
-		fmt.Fprintf(b, "};v,ok:=e.lookup(%s);if !ok||!v.scalar{", q(n.Left.ID))
-		fail("execution_state", "unbound integer reference: "+n.Left.ID)
-		fmt.Fprint(b, "};dst.sequence.values=append(dst.sequence.values,v.intValue());return flow{},nil\n")
-	case "create_accumulator":
-		fmt.Fprintf(b, "owner:=e.target(%s);if owner==nil{", q(n.Target))
-		fail("execution_state", "accumulator owner is not active")
-		fmt.Fprintf(b, "};if _,ok:=owner.values[%s];ok{", q(n.Binder.ID))
-		fail("execution_state", "accumulator is already initialized")
-		if n.Integer != nil {
-			fmt.Fprintf(b, "};owner.values[%s]=cell{scalar:true,accumulator:&accumulator{value:%d}};return flow{},nil\n", q(n.Binder.ID), *n.Integer)
-		} else {
-			fmt.Fprintf(b, "};v,ok:=e.lookup(%s);if !ok||!v.scalar{", q(n.Source.ID))
-			fail("execution_state", "unbound integer reference: "+n.Source.ID)
-			fmt.Fprintf(b, "};owner.values[%s]=cell{scalar:true,accumulator:&accumulator{value:v.intValue()}};return flow{},nil\n", q(n.Binder.ID))
-		}
-	case "checked_add_store":
-		fmt.Fprintf(b, "prior,ok:=e.lookup(%s);if !ok||prior.accumulator==nil{", q(n.Source.ID))
-		fail("execution_state", "update requires a private accumulator")
-		fmt.Fprintf(b, "};v,d:=%s(r,e);if d!=nil{return flow{},d};sum,ok:=checkedAdd(prior.accumulator.value,v.integer);if !ok{", g.fn(n.Items[0]))
-		fail("execution_overflow", "checked signed-int64 addition overflow")
-		fmt.Fprint(b, "};prior.accumulator.value=sum;return flow{},nil\n")
-	case "greater_than":
-		fmt.Fprintf(b, "l,ok:=e.lookup(%s);if !ok||!l.scalar{", q(n.Left.ID))
-		fail("execution_state", "unbound integer reference: "+n.Left.ID)
-		fmt.Fprintf(b, "};rr,ok:=e.lookup(%s);if !ok||!rr.scalar{", q(n.Right.ID))
-		fail("execution_state", "unbound integer reference: "+n.Right.ID)
-		fmt.Fprint(b, "};return flow{kind:booleanResult,boolean:l.intValue()>rr.intValue()},nil\n")
-	case "branch":
-		fmt.Fprintf(b, "v,d:=%s(r,e);if d!=nil||v.kind==targetedStop{return v,d};if v.kind!=booleanResult{", g.fn(n.Test))
-		fail("execution_state", "branch condition is not boolean")
-		fmt.Fprintf(b, "};if v.boolean{return %s(r,e)}", g.fn(n.Then))
-		if n.Else != nil {
-			fmt.Fprintf(b, ";return %s(r,e)\n", g.fn(n.Else))
-		} else {
-			fmt.Fprint(b, ";return flow{},nil\n")
-		}
-	case "exit_iteration":
-		fmt.Fprintf(b, "target:=e.target(%s);if target==nil{", q(n.Target))
-		fail("execution_state", "iteration exit target is not active: "+n.Target)
-		fmt.Fprint(b, "};return flow{kind:targetedStop,target:target},nil\n")
-	}
-	fmt.Fprint(b, "}\n")
 }
 
-func (g *goEmitter) fnList(b *bytes.Buffer, nodes []*Node) {
-	fmt.Fprint(b, "[]nodeFn{")
-	for _, n := range nodes {
-		fmt.Fprint(b, g.fn(n), ",")
+func (g *goEmitter) next(n *Node, suffix string) string {
+	g.serial++
+	base := n.ID
+	if base == "" && n.Binder != nil {
+		base = n.Binder.ID
 	}
-	fmt.Fprint(b, "}")
+	if base == "" {
+		base = n.Kind
+	}
+	return fmt.Sprintf("v_%03d_%s_%s", g.serial, goIdent(base), goIdent(suffix))
+}
+
+func (g *goEmitter) zero() string {
+	if g.rootTyp == "sequence<int64>" {
+		return "nil"
+	}
+	return "0"
+}
+
+func (g *goEmitter) charge(b *bytes.Buffer, n *Node) {
+	fmt.Fprintf(b, "if d:=r.charge(%s,%s);d!=nil{return %s,d}\n", g.origin(n), q(g.paths[n]), g.zero())
+}
+
+func (g *goEmitter) fail(b *bytes.Buffer, n *Node, category, message string) {
+	fmt.Fprintf(b, "return %s,r.fail(%s,%s,%s,%s)\n", g.zero(), q(category), q(message), g.origin(n), q(g.paths[n]))
+}
+
+func (g *goEmitter) binding(env *goScope, ref *Reference, n *Node) (goBinding, error) {
+	if ref == nil {
+		return goBinding{}, g.unsupported(n, g.paths[n], "missing resolved reference")
+	}
+	v, ok := env.lookup(ref.ID)
+	if !ok {
+		return goBinding{}, g.unsupported(n, g.paths[n], "statically unbound reference: "+ref.ID)
+	}
+	if v.typ != ref.Type && !(ref.Type == "occurrence<int64>" && v.typ == "int64") {
+		return goBinding{}, g.unsupported(n, g.paths[n], "resolved reference type mismatch: "+ref.ID)
+	}
+	return v, nil
+}
+
+func (g *goEmitter) enterScope(b *bytes.Buffer, parent *goScope, id string, boundary bool) (*goScope, error) {
+	s := &goScope{parent: parent, id: id, values: map[string]goBinding{}, controls: map[string]string{}, boundary: boundary}
+	for _, declaration := range g.owned[id] {
+		var semanticID, typ string
+		if declaration.Kind == "create_store" {
+			semanticID, typ = declaration.Store.ID, "sequence<int64>"
+		} else {
+			semanticID, typ = declaration.Binder.ID, "int64"
+		}
+		if _, exists := s.values[semanticID]; exists {
+			return nil, g.unsupported(declaration, g.paths[declaration], "duplicate private binding in resolved owner: "+semanticID)
+		}
+		name := g.next(declaration, "private")
+		s.values[semanticID] = goBinding{name: name, typ: typ, mutable: true}
+		fmt.Fprintf(b, "var %s %s // binding %s -> %s\n", name, goType(typ), semanticID, name)
+	}
+	return s, nil
+}
+
+func (g *goEmitter) emitRun(b *bytes.Buffer) error {
+	fmt.Fprint(b, "func run(r *runtime")
+	for _, input := range g.c.Inputs {
+		id := "input:" + input.ID
+		binding := g.input[id]
+		fmt.Fprintf(b, ",%s %s", binding.name, goType(input.Type))
+	}
+	fmt.Fprintf(b, ")(%s,*diagnostic){\n", goType(g.rootTyp))
+	root := &goScope{values: map[string]goBinding{}, controls: map[string]string{}}
+	for id, binding := range g.input {
+		root.values[id] = binding
+	}
+	for _, input := range g.c.Inputs {
+		id := "input:" + input.ID
+		v := g.input[id]
+		fmt.Fprintf(b, "// binding %s -> %s\n", id, v.name)
+	}
+	result, err := g.emitValue(b, g.c.Body, root)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(b, "return %s,nil}\n", result)
+	return nil
+}
+
+func (g *goEmitter) emitValue(b *bytes.Buffer, n *Node, env *goScope) (string, error) {
+	if n.Type == "unit" {
+		return "", g.unsupported(n, g.paths[n], "unit activity used as a typed result")
+	}
+	g.charge(b, n)
+	switch n.Kind {
+	case "integer_literal":
+		v := g.next(n, "literal")
+		fmt.Fprintf(b, "%s:=int64(%d)\n", v, *n.Integer)
+		return v, nil
+	case "integer_value", "return_integer":
+		ref, err := g.binding(env, n.Source, n)
+		if err != nil {
+			return "", err
+		}
+		v := g.next(n, "integer")
+		fmt.Fprintf(b, "%s:=%s\n", v, ref.name)
+		return v, nil
+	case "checked_add_value", "checked_subtract_value":
+		left, err := g.emitValue(b, n.Items[0], env)
+		if err != nil {
+			return "", err
+		}
+		right, err := g.emitValue(b, n.Items[1], env)
+		if err != nil {
+			return "", err
+		}
+		if n.Kind == "checked_subtract_value" {
+			g.charge(b, n)
+		}
+		v, ok := g.next(n, "arithmetic"), g.next(n, "ok")
+		helper, msg := "checkedAdd", "checked signed-int64 addition overflow"
+		if n.Kind == "checked_subtract_value" {
+			helper, msg = "checkedSub", "checked signed-int64 subtraction overflow"
+		}
+		fmt.Fprintf(b, "%s,%s:=%s(%s,%s);if !%s{", v, ok, helper, left, right, ok)
+		g.fail(b, n, "execution_overflow", msg)
+		fmt.Fprint(b, "}\n")
+		return v, nil
+	case "sequence_length":
+		g.charge(b, n)
+		src, err := g.binding(env, n.Source, n)
+		if err != nil {
+			return "", err
+		}
+		v := g.next(n, "length")
+		fmt.Fprintf(b, "%s:=int64(len(%s))\n", v, src.name)
+		return v, nil
+	case "indexed_read":
+		position, err := g.emitValue(b, n.Items[0], env)
+		if err != nil {
+			return "", err
+		}
+		g.charge(b, n)
+		src, err := g.binding(env, n.Source, n)
+		if err != nil {
+			return "", err
+		}
+		fmt.Fprintf(b, "if %s<0||%s>=int64(len(%s)){", position, position, src.name)
+		fmt.Fprintf(b, "return %s,r.fail(\"execution_bounds\",fmt.Sprintf(\"indexed-read position %%d is outside sequence length %%d\",%s,len(%s)),%s,%s)}\n", g.zero(), position, src.name, g.origin(n), q(g.paths[n]))
+		v := g.next(n, "read")
+		fmt.Fprintf(b, "%s:=%s[int(%s)]\n", v, src.name, position)
+		return v, nil
+	case "greater_than":
+		left, err := g.binding(env, n.Left, n)
+		if err != nil {
+			return "", err
+		}
+		right, err := g.binding(env, n.Right, n)
+		if err != nil {
+			return "", err
+		}
+		v := g.next(n, "condition")
+		fmt.Fprintf(b, "%s:=%s>%s\n", v, left.name, right.name)
+		return v, nil
+	case "return_value":
+		src, err := g.binding(env, n.Source, n)
+		if err != nil {
+			return "", err
+		}
+		v := g.next(n, "returned")
+		fmt.Fprintf(b, "%s:=make([]int64,len(%s));for i,x:=range %s{", v, src.name, src.name)
+		g.charge(b, n)
+		fmt.Fprintf(b, "%s[i]=x}\n", v)
+		return v, nil
+	case "bind_result":
+		value, err := g.emitValue(b, n.Items[0], env)
+		if err != nil {
+			return "", err
+		}
+		child := &goScope{parent: env, values: map[string]goBinding{}, controls: map[string]string{}}
+		name := g.next(n, "bound")
+		child.values[n.Binder.ID] = goBinding{name: name, typ: n.Binder.Type}
+		fmt.Fprintf(b, "%s:=%s // binding %s -> %s\n", name, value, n.Binder.ID, name)
+		return g.emitValue(b, n.Items[1], child)
+	case "value_scope":
+		out := g.next(n, "scope_result")
+		fmt.Fprintf(b, "var %s %s\n{\n", out, goType(n.Type))
+		scope, err := g.enterScope(b, env, n.ID, false)
+		if err != nil {
+			return "", err
+		}
+		value, err := g.emitItemsValue(b, n.Items, scope, n)
+		if err != nil {
+			return "", err
+		}
+		fmt.Fprintf(b, "%s=%s\n}\n", out, value)
+		return out, nil
+	case "sequence":
+		return g.emitItemsValue(b, n.Items, env, n)
+	case "definition_instance":
+		for _, binding := range n.Instance.Bindings {
+			if _, err := g.binding(env, &binding.Actual, n); err != nil {
+				return "", err
+			}
+		}
+		out := g.next(n, "definition_result")
+		fmt.Fprintf(b, "var %s %s\n// definition %s is structurally inlined with resolved actual bindings\n{\n", out, goType(n.Type), n.Instance.Definition)
+		call := &goScope{parent: env, values: map[string]goBinding{}, controls: map[string]string{}, boundary: true}
+		value, err := g.emitValue(b, n.Items[0], call)
+		if err != nil {
+			return "", err
+		}
+		fmt.Fprintf(b, "%s=%s\n}\n", out, value)
+		return out, nil
+	case "branch":
+		test, err := g.emitValue(b, n.Test, env)
+		if err != nil {
+			return "", err
+		}
+		out := g.next(n, "branch_result")
+		fmt.Fprintf(b, "var %s %s;if %s{\n", out, goType(n.Type), test)
+		thenValue, err := g.emitValue(b, n.Then, env)
+		if err != nil {
+			return "", err
+		}
+		fmt.Fprintf(b, "%s=%s\n}else{\n", out, thenValue)
+		elseValue, err := g.emitValue(b, n.Else, env)
+		if err != nil {
+			return "", err
+		}
+		fmt.Fprintf(b, "%s=%s\n}\n", out, elseValue)
+		return out, nil
+	default:
+		return "", g.unsupported(n, g.paths[n], "supported node lacks static typed result lowering: "+n.Kind)
+	}
+}
+
+func (g *goEmitter) emitItemsValue(b *bytes.Buffer, items []*Node, env *goScope, owner *Node) (string, error) {
+	for i, child := range items {
+		if child.Type == "unit" {
+			if err := g.emitUnit(b, child, env); err != nil {
+				return "", err
+			}
+			continue
+		}
+		if i != len(items)-1 {
+			return "", g.unsupported(child, g.paths[child], "typed result before later ordered activity cannot be lowered structurally")
+		}
+		return g.emitValue(b, child, env)
+	}
+	return "", g.unsupported(owner, g.paths[owner], "typed ordered body has no result activity")
+}
+
+func (g *goEmitter) emitUnit(b *bytes.Buffer, n *Node, env *goScope) error {
+	g.charge(b, n)
+	switch n.Kind {
+	case "sequence":
+		for _, child := range n.Items {
+			if child.Type != "unit" {
+				return g.unsupported(child, g.paths[child], "unit ordered activity contains a typed result")
+			}
+			if err := g.emitUnit(b, child, env); err != nil {
+				return err
+			}
+		}
+		return nil
+	case "create_store":
+		owner := env.owner(n.Store.Owner)
+		if owner == nil {
+			return g.unsupported(n, g.paths[n], "statically inactive store owner: "+n.Store.Owner)
+		}
+		store, ok := owner.values[n.Store.ID]
+		if !ok {
+			return g.unsupported(n, g.paths[n], "missing statically allocated store: "+n.Store.ID)
+		}
+		fmt.Fprintf(b, "%s=make([]int64,0)\n", store.name)
+		return nil
+	case "insert":
+		store, err := g.binding(env, n.Source, n)
+		if err != nil {
+			return err
+		}
+		if !store.mutable {
+			return g.unsupported(n, g.paths[n], "resolved insertion destination is read-only: "+n.Source.ID)
+		}
+		value, err := g.binding(env, n.Left, n)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(b, "%s=append(%s,%s)\n", store.name, store.name, value.name)
+		return nil
+	case "create_accumulator":
+		owner := env.owner(n.Target)
+		if owner == nil {
+			return g.unsupported(n, g.paths[n], "statically inactive accumulator owner: "+n.Target)
+		}
+		accumulator, ok := owner.values[n.Binder.ID]
+		if !ok {
+			return g.unsupported(n, g.paths[n], "missing statically allocated accumulator: "+n.Binder.ID)
+		}
+		if n.Integer != nil {
+			fmt.Fprintf(b, "%s=int64(%d)\n", accumulator.name, *n.Integer)
+		} else {
+			initial, err := g.binding(env, n.Source, n)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(b, "%s=%s\n", accumulator.name, initial.name)
+		}
+		return nil
+	case "checked_add_store":
+		accumulator, err := g.binding(env, n.Source, n)
+		if err != nil {
+			return err
+		}
+		if !accumulator.mutable {
+			return g.unsupported(n, g.paths[n], "resolved accumulator is immutable: "+n.Source.ID)
+		}
+		if _, err := g.binding(env, n.Left, n); err != nil {
+			return err
+		}
+		contribution, err := g.emitValue(b, n.Items[0], env)
+		if err != nil {
+			return err
+		}
+		updated, ok := g.next(n, "updated"), g.next(n, "ok")
+		fmt.Fprintf(b, "%s,%s:=checkedAdd(%s,%s);if !%s{", updated, ok, accumulator.name, contribution, ok)
+		g.fail(b, n, "execution_overflow", "checked signed-int64 addition overflow")
+		fmt.Fprintf(b, "};%s=%s\n", accumulator.name, updated)
+		return nil
+	case "traverse":
+		source, err := g.binding(env, n.Source, n)
+		if err != nil {
+			return err
+		}
+		item := g.next(n, "occurrence")
+		fmt.Fprintf(b, "for _,%s:=range %s{\n", item, source.name)
+		g.charge(b, n)
+		loop := &goScope{parent: env, id: n.ID, values: map[string]goBinding{n.Binder.ID: {name: item, typ: "int64"}}, controls: map[string]string{}}
+		fmt.Fprintf(b, "// binding %s -> %s\n", n.Binder.ID, item)
+		for _, child := range n.Items {
+			if child.Type != "unit" {
+				return g.unsupported(child, g.paths[child], "traversal work returns a value")
+			}
+			if err := g.emitUnit(b, child, loop); err != nil {
+				return err
+			}
+		}
+		fmt.Fprint(b, "}\n")
+		return nil
+	case "repeat":
+		label := g.next(n, "loop")
+		loop := &goScope{parent: env, id: n.ID, values: map[string]goBinding{}, controls: map[string]string{n.ID: label}}
+		fmt.Fprintf(b, "// loop target %s -> %s\n%s:for{\n", n.ID, label, label)
+		g.charge(b, n)
+		for _, child := range n.Items {
+			if child.Type != "unit" {
+				return g.unsupported(child, g.paths[child], "repetition work returns a value")
+			}
+			if err := g.emitUnit(b, child, loop); err != nil {
+				return err
+			}
+		}
+		fmt.Fprint(b, "}\n")
+		return nil
+	case "branch":
+		test, err := g.emitValue(b, n.Test, env)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(b, "if %s{\n", test)
+		if err := g.emitUnit(b, n.Then, env); err != nil {
+			return err
+		}
+		if n.Else != nil {
+			fmt.Fprint(b, "}else{\n")
+			if err := g.emitUnit(b, n.Else, env); err != nil {
+				return err
+			}
+		}
+		fmt.Fprint(b, "}\n")
+		return nil
+	case "exit_iteration":
+		label, ok := env.control(n.Target)
+		if !ok {
+			return g.unsupported(n, g.paths[n], "statically inactive iteration target: "+n.Target)
+		}
+		fmt.Fprintf(b, "break %s\n", label)
+		return nil
+	case "bind_result":
+		value, err := g.emitValue(b, n.Items[0], env)
+		if err != nil {
+			return err
+		}
+		child := &goScope{parent: env, values: map[string]goBinding{}, controls: map[string]string{}}
+		name := g.next(n, "bound")
+		child.values[n.Binder.ID] = goBinding{name: name, typ: n.Binder.Type}
+		fmt.Fprintf(b, "%s:=%s // binding %s -> %s\n", name, value, n.Binder.ID, name)
+		return g.emitUnit(b, n.Items[1], child)
+	default:
+		return g.unsupported(n, g.paths[n], "supported node lacks static unit lowering: "+n.Kind)
+	}
 }
 
 func (g *goEmitter) header(b *bytes.Buffer) {
@@ -388,51 +695,42 @@ import("bytes";"encoding/json";"flag";"fmt";"io";"math";"os";"sort")
 type span struct{Start int ` + "`json:\"start\"`" + `;End int ` + "`json:\"end\"`" + `;Line int ` + "`json:\"line\"`" + `;Column int ` + "`json:\"column\"`" + `}
 type origin struct{Kind string ` + "`json:\"kind\"`" + `;Path string ` + "`json:\"path,omitempty\"`" + `;Span *span ` + "`json:\"span,omitempty\"`" + `}
 type diagnostic struct{Category string ` + "`json:\"category\"`" + `;Message string ` + "`json:\"message\"`" + `;Reference string ` + "`json:\"reference,omitempty\"`" + `;At origin ` + "`json:\"at\"`" + `}
-type sequence struct{values []int64;mutable bool}
-type accumulator struct{value int64}
-type cell struct{integer int64;scalar bool;sequence *sequence;boolean bool;booleanValue bool;accumulator *accumulator}
-func(c cell)intValue()int64{if c.accumulator!=nil{return c.accumulator.value};return c.integer}
-type frame struct{parent *frame;values map[string]cell;scope string}
-func(f *frame)lookup(id string)(cell,bool){for p:=f;p!=nil;p=p.parent{if v,ok:=p.values[id];ok{return v,true}};return cell{},false}
-func(f *frame)target(id string)*frame{for p:=f;p!=nil;p=p.parent{if p.scope==id{return p}};return nil}
-type flowKind uint8
-const(continuation flowKind=iota;integerResult;sequenceResult;booleanResult;targetedStop)
-type flow struct{kind flowKind;integer int64;sequence *sequence;boolean bool;target *frame}
 type runtime struct{steps,budget uint64}
 func(r *runtime)fail(cat,msg string,at origin,path string)*diagnostic{return &diagnostic{Category:cat,Message:msg,Reference:path,At:at}}
 func(r *runtime)charge(at origin,path string)*diagnostic{if r.steps>=r.budget{return r.fail("execution_budget",fmt.Sprintf("execution step budget exhausted after %d steps",r.steps),at,path)};r.steps++;return nil}
-type nodeFn func(*runtime,*frame)(flow,*diagnostic)
-func evalItems(r *runtime,e *frame,items []nodeFn)(flow,*diagnostic){for _,fn:=range items{v,d:=fn(r,e);if d!=nil||v.kind==targetedStop{return v,d};if v.kind!=continuation{return v,nil}};return flow{},nil}
 func checkedAdd(a,b int64)(int64,bool){if b>0&&a>math.MaxInt64-b||b<0&&a<math.MinInt64-b{return 0,false};return a+b,true}
 func checkedSub(a,b int64)(int64,bool){if b>0&&a<math.MinInt64+b||b<0&&a>math.MaxInt64+b{return 0,false};return a-b,true}
 func inputError(id,msg string)*diagnostic{return &diagnostic{Category:"runtime_input",Message:msg,Reference:id,At:origin{Kind:"runtime_input",Path:id}}}
-func report(d *diagnostic){enc:=json.NewEncoder(os.Stderr);enc.SetEscapeHTML(false);_ = enc.Encode(d)}
-func encode(v any){enc:=json.NewEncoder(os.Stdout);enc.SetEscapeHTML(false);_ = enc.Encode(v)}
+func report(d *diagnostic){enc:=json.NewEncoder(os.Stderr);enc.SetEscapeHTML(false);_=enc.Encode(d)}
+func encode(v any){enc:=json.NewEncoder(os.Stdout);enc.SetEscapeHTML(false);_=enc.Encode(v)}
+var _=bytes.Equal
 `)
 }
 
 func (g *goEmitter) main(b *bytes.Buffer) {
-	fmt.Fprint(b, "func main(){flags:=flag.NewFlagSet(\"program\",flag.ContinueOnError);flags.SetOutput(io.Discard);steps:=flags.Uint64(\"steps\",100000,\"semantic execution step budget\");if flags.Parse(os.Args[1:])!=nil||flags.NArg()!=0{report(&diagnostic{Category:\"usage\",Message:\"program [-steps N]\",At:origin{Kind:\"command\"}});os.Exit(1)};if *steps==0{report(&diagnostic{Category:\"execution_budget\",Message:\"step budget must be positive\",At:origin{Kind:\"execution_options\"}});os.Exit(1)};raw:=map[string]json.RawMessage{};dec:=json.NewDecoder(os.Stdin);if err:=dec.Decode(&raw);err!=nil{report(inputError(\"\",err.Error()));os.Exit(1)};var trailing json.RawMessage;if err:=dec.Decode(&trailing);err!=io.EOF{if err==nil{report(inputError(\"\",\"multiple JSON values\"))}else{report(inputError(\"\",err.Error()))};os.Exit(1)};root:=&frame{values:map[string]cell{}};")
+	fmt.Fprint(b, "func main(){flags:=flag.NewFlagSet(\"program\",flag.ContinueOnError);flags.SetOutput(io.Discard);steps:=flags.Uint64(\"steps\",100000,\"semantic execution step budget\");if flags.Parse(os.Args[1:])!=nil||flags.NArg()!=0{report(&diagnostic{Category:\"usage\",Message:\"program [-steps N]\",At:origin{Kind:\"command\"}});os.Exit(1)};if *steps==0{report(&diagnostic{Category:\"execution_budget\",Message:\"step budget must be positive\",At:origin{Kind:\"execution_options\"}});os.Exit(1)};raw:=map[string]json.RawMessage{};dec:=json.NewDecoder(os.Stdin);if err:=dec.Decode(&raw);err!=nil{report(inputError(\"\",err.Error()));os.Exit(1)};var trailing json.RawMessage;if err:=dec.Decode(&trailing);err!=io.EOF{if err==nil{report(inputError(\"\",\"multiple JSON values\"))}else{report(inputError(\"\",err.Error()))};os.Exit(1)};")
 	for _, in := range g.c.Inputs {
-		fmt.Fprintf(b, "{x,ok:=raw[%s];if !ok{report(inputError(%s,\"missing runtime input\"));os.Exit(1)};", q(in.ID), q(in.ID))
+		id := "input:" + in.ID
+		binding := g.input[id]
+		fmt.Fprintf(b, "var %s %s;{x,ok:=raw[%s];if !ok{report(inputError(%s,\"missing runtime input\"));os.Exit(1)};", binding.name, goType(in.Type), q(in.ID), q(in.ID))
 		switch in.Type {
 		case "int64":
-			fmt.Fprintf(b, "var v int64;if bytes.Equal(bytes.TrimSpace(x),[]byte(\"null\"))||json.Unmarshal(x,&v)!=nil{report(inputError(%s,\"expected signed 64-bit integer\"));os.Exit(1)};root.values[%s]=cell{scalar:true,integer:v}", q(in.ID), q("input:"+in.ID))
+			fmt.Fprintf(b, "if bytes.Equal(bytes.TrimSpace(x),[]byte(\"null\"))||json.Unmarshal(x,&%s)!=nil{report(inputError(%s,\"expected signed 64-bit integer\"));os.Exit(1)}", binding.name, q(in.ID))
 		case "sequence<int64>":
-			fmt.Fprintf(b, "var es []json.RawMessage;if len(bytes.TrimSpace(x))==0||bytes.TrimSpace(x)[0]!='['||json.Unmarshal(x,&es)!=nil{report(inputError(%s,\"expected integer sequence\"));os.Exit(1)};v:=make([]int64,len(es));for i,z:=range es{if bytes.Equal(bytes.TrimSpace(z),[]byte(\"null\"))||json.Unmarshal(z,&v[i])!=nil{report(inputError(%s,fmt.Sprintf(\"element %%d must be a signed 64-bit integer\",i)));os.Exit(1)}};root.values[%s]=cell{sequence:&sequence{values:v}}", q(in.ID), q(in.ID), q("input:"+in.ID))
-		default:
-			// inspect currently rejects graphs needing other inputs, but make the
-			// artifact failure deterministic if an unused declaration has one.
-			fmt.Fprintf(b, "report(inputError(%s,%s));os.Exit(1)", q(in.ID), q("unsupported runtime input type: "+in.Type))
+			fmt.Fprintf(b, "var es []json.RawMessage;if len(bytes.TrimSpace(x))==0||bytes.TrimSpace(x)[0]!='['||json.Unmarshal(x,&es)!=nil{report(inputError(%s,\"expected integer sequence\"));os.Exit(1)};%s=make([]int64,len(es));for i,z:=range es{if bytes.Equal(bytes.TrimSpace(z),[]byte(\"null\"))||json.Unmarshal(z,&%s[i])!=nil{report(inputError(%s,fmt.Sprintf(\"element %%d must be a signed 64-bit integer\",i)));os.Exit(1)}}", q(in.ID), binding.name, binding.name, q(in.ID))
 		}
 		fmt.Fprint(b, ";delete(raw,"+q(in.ID)+")};")
 	}
-	fmt.Fprint(b, ";if len(raw)!=0{keys:=make([]string,0,len(raw));for k:=range raw{keys=append(keys,k)};sort.Strings(keys);report(inputError(keys[0],\"unknown runtime input\"));os.Exit(1)};r:=&runtime{budget:*steps};out,d:=")
-	fmt.Fprint(b, g.fn(g.c.Body), "(r,root);if d!=nil{report(d);os.Exit(1)};")
+	fmt.Fprint(b, "if len(raw)!=0{keys:=make([]string,0,len(raw));for k:=range raw{keys=append(keys,k)};sort.Strings(keys);report(inputError(keys[0],\"unknown runtime input\"));os.Exit(1)};r:=&runtime{budget:*steps};out,d:=run(r")
+	for _, in := range g.c.Inputs {
+		id := "input:" + in.ID
+		fmt.Fprintf(b, ",%s", g.input[id].name)
+	}
+	fmt.Fprint(b, ");if d!=nil{report(d);os.Exit(1)};")
 	if g.c.Body.Type == "int64" {
-		fmt.Fprint(b, "if out.kind!=integerResult{report(r.fail(\"execution_state\",\"root did not return its declared value type\",origin{Kind:\"composition\"},\"body\"));os.Exit(1)};encode(struct{ResultType string `json:\"result_type\"`;Result int64 `json:\"result\"`;Steps uint64 `json:\"steps\"`}{\"int64\",out.integer,r.steps})")
+		fmt.Fprint(b, "encode(struct{ResultType string `json:\"result_type\"`;Result int64 `json:\"result\"`;Steps uint64 `json:\"steps\"`}{\"int64\",out,r.steps})")
 	} else {
-		fmt.Fprint(b, "if out.kind!=sequenceResult{report(r.fail(\"execution_state\",\"root did not return its declared value type\",origin{Kind:\"composition\"},\"body\"));os.Exit(1)};encode(struct{ResultType string `json:\"result_type\"`;Result []int64 `json:\"result\"`;Steps uint64 `json:\"steps\"`}{\"sequence<int64>\",out.sequence.values,r.steps})")
+		fmt.Fprint(b, "encode(struct{ResultType string `json:\"result_type\"`;Result []int64 `json:\"result\"`;Steps uint64 `json:\"steps\"`}{\"sequence<int64>\",out,r.steps})")
 	}
 	fmt.Fprint(b, "}\n")
 }
