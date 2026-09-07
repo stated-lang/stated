@@ -1038,6 +1038,28 @@
           {"formal": "sequence-30", "actual": "source"}
         ]
       }
+    },
+    {
+      "id": "lower-bound-position",
+      "canonical": "the lower-bound position of",
+      "forms": ["the lower-bound position of"],
+      "result_forms": ["that position"],
+      "category": "integer_concept",
+      "operation": "parameterized_produce",
+      "participants": [
+        {"name": "parameter", "type": "int64"},
+        {"name": "source", "type": "sequence<int64>"},
+        {"name": "result", "type": "int64"}
+      ],
+      "definition": "Apply the authored whole-sequence lower-bound definition.",
+      "realization": {
+        "kind": "composed",
+        "definition": "direct-full-lower-bound",
+        "bindings": [
+          {"formal": "search-target", "actual": "parameter"},
+          {"formal": "search-sequence", "actual": "source"}
+        ]
+      }
     }
   ],
   "definitions": [
@@ -1307,6 +1329,25 @@
       ],
       "result": "pair<int64,int64>",
       "body_file": "definitions/lower-bound.txt"
+    },
+    {
+      "id": "direct-full-lower-bound",
+      "participants": [
+        {
+          "id": "search-sequence",
+          "forms": ["the supplied sequence"],
+          "type": "sequence<int64>",
+          "access": "read_only"
+        },
+        {
+          "id": "search-target",
+          "forms": ["the supplied target"],
+          "type": "int64",
+          "access": "read_only"
+        }
+      ],
+      "result": "int64",
+      "body_file": "definitions/direct-full-lower-bound.txt"
     }
   ]
 }

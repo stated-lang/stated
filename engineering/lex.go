@@ -747,7 +747,15 @@ func (p *parser) document() (*rawDocument, error) {
 	} else if p.eat("Process") {
 		w := &rawWorklist{origin: p.span(start)}
 		w.seeds = p.sequenceRef(false)
-		p.need("values using a")
+		if w.seeds.expr != nil || w.seeds.prepared > 0 {
+			// A concept or prepared-result phrase already denotes a complete
+			// sequence of values. Continue to accept the historical duplicated
+			// noun, but do not require it.
+			p.eat("values")
+			p.need("using a")
+		} else {
+			p.need("values using a")
+		}
 		switch {
 		case p.eat("first-in, first-out"):
 			w.policy = "fifo"

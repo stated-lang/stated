@@ -1,0 +1,73 @@
+{
+  "vocabulary": "release/library/vocabulary.json",
+  "profile": "release/library/profile.json",
+  "examples": [
+    {
+      "id": "regression-frozen-task-1",
+      "source": "release/regressions/task-1/program.ce",
+      "context": "release/regressions/task-1/context.json",
+      "origin": "Frozen Task 1 source and context, byte-for-byte copied into the maintained regression set.",
+      "strategy": ["authored-order conjunction", "short-circuit before membership", "membership against transformed destination", "checked doubling after retention"],
+      "generated_go": true,
+      "budget_probe_case": "canonical",
+      "cases": [
+        {"name":"canonical","inputs":{"input":[4,7,14,7,8],"threshold":4},"result_type":"sequence<int64>","expected":[14,14,16],"boundary":false},
+        {"name":"false-first-skips-overflow","inputs":{"input":[9223372036854775807],"threshold":9223372036854775807},"result_type":"sequence<int64>","expected":[],"boundary":true},
+        {"name":"empty","inputs":{"input":[],"threshold":4},"result_type":"sequence<int64>","expected":[],"boundary":true}
+      ],
+      "failures": [
+        {"name":"true-first-reaches-overflow","inputs":{"input":[9223372036854775807],"threshold":4},"category":"execution_overflow"}
+      ],
+      "input_failures": [
+        {"name":"duplicate-sequence-equal","input":"{\"input\":[],\"input\":[],\"threshold\":4}","category":"runtime_input","message_contains":"duplicate JSON key \"input\""},
+        {"name":"duplicate-sequence-unequal","input":"{\"input\":[],\"input\":[7],\"threshold\":4}","category":"runtime_input","message_contains":"duplicate JSON key \"input\""},
+        {"name":"duplicate-scalar-equal","input":"{\"input\":[],\"threshold\":4,\"threshold\":4}","category":"runtime_input","message_contains":"duplicate JSON key \"threshold\""},
+        {"name":"duplicate-scalar-unequal","input":"{\"input\":[],\"threshold\":4,\"threshold\":5}","category":"runtime_input","message_contains":"duplicate JSON key \"threshold\""},
+        {"name":"escaped-equivalent","input":"{\"input\":[],\"threshold\":4,\"thr\\u0065shold\":5}","category":"runtime_input","message_contains":"duplicate JSON key \"threshold\""},
+        {"name":"trailing-json","input":"{\"input\":[],\"threshold\":4} {}","category":"runtime_input","message_contains":"trailing JSON"},
+        {"name":"malformed-json","input":"{\"input\":[],\"threshold\":4","category":"runtime_input","message_contains":"EOF"}
+      ]
+    },
+    {
+      "id": "regression-task-1-three-conditions",
+      "source": "release/regressions/task-1-three-conditions/program.ce",
+      "context": "release/regressions/task-1-three-conditions/context.json",
+      "origin": "Repair regression for the documented three-condition conjunction form.",
+      "strategy": ["three authored predicates", "left-to-right short circuit", "stable transformed collection"],
+      "generated_go": true,
+      "cases": [
+        {"name":"three-conditions","inputs":{"input":[4,7,14,7,8],"threshold":4,"other-threshold":6},"result_type":"sequence<int64>","expected":[14,14,16],"boundary":true}
+      ]
+    },
+    {
+      "id": "regression-frozen-task-4",
+      "source": "release/regressions/task-4/program.ce",
+      "context": "release/regressions/task-4/context.json",
+      "origin": "Frozen Task 4 source and context, byte-for-byte copied into the maintained regression set.",
+      "strategy": ["checked doubled parameter per occurrence", "independent source-defined copy per occurrence", "independent whole lower-bound search per occurrence"],
+      "generated_go": true,
+      "budget_probe_case": "canonical",
+      "cases": [
+        {"name":"canonical","inputs":{"targets":[0,1,2],"reference":[1,3,3,7]},"result_type":"sequence<int64>","expected":[0,1,3],"boundary":false},
+        {"name":"empty-targets","inputs":{"targets":[],"reference":[1,3,3,7]},"result_type":"sequence<int64>","expected":[],"boundary":true},
+        {"name":"empty-reference","inputs":{"targets":[0,1,1],"reference":[]},"result_type":"sequence<int64>","expected":[0,0,0],"boundary":true},
+        {"name":"duplicate-targets-and-reference","inputs":{"targets":[1,1,2],"reference":[1,3,3,7]},"result_type":"sequence<int64>","expected":[1,1,3],"boundary":true}
+      ],
+      "failures": [
+        {"name":"parameter-overflow","inputs":{"targets":[9223372036854775807],"reference":[1,3,3,7]},"category":"execution_overflow"}
+      ]
+    },
+    {
+      "id": "regression-natural-prepared-worklist",
+      "source": "release/regressions/natural-prepared-worklist/program.ce",
+      "context": "release/regressions/natural-prepared-worklist/context.json",
+      "origin": "Natural prepared-seed wording from Task 5 attempt 01.",
+      "strategy": ["complete prepared sequence phrase", "FIFO admission", "target stop before expansion"],
+      "generated_go": true,
+      "cases": [
+        {"name":"prepared-seeds","inputs":{"seeds":[0,2,0],"adjacency":[[1],[3],[3],[]],"target":3},"result_type":"sequence<int64>","expected":[0,2,1,3],"boundary":false},
+        {"name":"empty-seeds","inputs":{"seeds":[],"adjacency":[],"target":3},"result_type":"sequence<int64>","expected":[],"boundary":true}
+      ]
+    }
+  ]
+}

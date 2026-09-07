@@ -329,9 +329,14 @@ func (g *goEmitter) inspect(n *Node, path string, traversals, repetitions, searc
 		if n.Type != "int64" || len(n.Items) != 1 || n.Items[0] == nil || n.Items[0].Type != "pair<int64,int64>" {
 			return bad("invalid pair projection")
 		}
-	case "not":
-		if n.Type != "boolean" || len(n.Items) != 1 || n.Items[0] == nil || n.Items[0].Type != "boolean" {
-			return bad("invalid boolean negation")
+	case "not", "and":
+		if n.Type != "boolean" || n.Kind == "not" && len(n.Items) != 1 || n.Kind == "and" && len(n.Items) < 2 {
+			return bad("invalid boolean condition arity or result type")
+		}
+		for _, child := range n.Items {
+			if child == nil || child.Type != "boolean" {
+				return bad("condition requires boolean operands")
+			}
 		}
 	default:
 		return bad("unsupported node kind: " + n.Kind)
@@ -671,6 +676,21 @@ func (g *goEmitter) emitValue(b *bytes.Buffer, n *Node, env *goScope) (string, e
 		}
 		v := g.next(n, "condition")
 		fmt.Fprintf(b, "%s:=!%s\n", v, value)
+		return v, nil
+	case "and":
+		// Keep each operand inside the guard established by every earlier
+		// operand. Besides preserving authored order, this makes later charges
+		// and failures unreachable after the first false result.
+		v := g.next(n, "condition")
+		fmt.Fprintf(b, "%s:=true\n", v)
+		for _, child := range n.Items {
+			fmt.Fprintf(b, "if %s{\n", v)
+			value, err := g.emitValue(b, child, env)
+			if err != nil {
+				return "", err
+			}
+			fmt.Fprintf(b, "%s=%s\n}\n", v, value)
+		}
 		return v, nil
 	case "return_value":
 		src, err := g.binding(env, n.Source, n)
@@ -1021,6 +1041,7 @@ func(r *runtime)charge(at origin,path string)*diagnostic{if r.steps>=r.budget{re
 func checkedAdd(a,b int64)(int64,bool){if b>0&&a>math.MaxInt64-b||b<0&&a<math.MinInt64-b{return 0,false};return a+b,true}
 func checkedSub(a,b int64)(int64,bool){if b>0&&a<math.MinInt64+b||b<0&&a>math.MaxInt64+b{return 0,false};return a-b,true}
 func inputError(id,msg string)*diagnostic{return &diagnostic{Category:"runtime_input",Message:msg,Reference:id,At:origin{Kind:"runtime_input",Path:id}}}
+func rejectDuplicateJSON(data []byte)error{d:=json.NewDecoder(bytes.NewReader(data));d.UseNumber();var walk func()error;walk=func()error{t,e:=d.Token();if e!=nil{return e};if delim,ok:=t.(json.Delim);ok{switch delim{case '{':seen:=[]string{};for d.More(){key,e:=d.Token();if e!=nil{return e};s,ok:=key.(string);if !ok{return fmt.Errorf("object key is not a string")};for _,prior:=range seen{if prior==s{return fmt.Errorf("duplicate JSON key %q",s)}};seen=append(seen,s);if e=walk();e!=nil{return e}};case '[':for d.More(){if e:=walk();e!=nil{return e}};default:return fmt.Errorf("unexpected delimiter")};_,e=d.Token();return e};return nil};if e:=walk();e!=nil{return e};if _,e:=d.Token();e!=io.EOF{return fmt.Errorf("trailing JSON")};return nil}
 func report(d *diagnostic){enc:=json.NewEncoder(os.Stderr);enc.SetEscapeHTML(false);_=enc.Encode(d)}
 func encode(v any){enc:=json.NewEncoder(os.Stdout);enc.SetEscapeHTML(false);_=enc.Encode(v)}
 var _=bytes.Equal
@@ -1028,7 +1049,7 @@ var _=bytes.Equal
 }
 
 func (g *goEmitter) main(b *bytes.Buffer) {
-	fmt.Fprint(b, "func main(){flags:=flag.NewFlagSet(\"program\",flag.ContinueOnError);flags.SetOutput(io.Discard);steps:=flags.Uint64(\"steps\",100000,\"semantic execution step budget\");if flags.Parse(os.Args[1:])!=nil||flags.NArg()!=0{report(&diagnostic{Category:\"usage\",Message:\"program [-steps N]\",At:origin{Kind:\"command\"}});os.Exit(1)};if *steps==0{report(&diagnostic{Category:\"execution_budget\",Message:\"step budget must be positive\",At:origin{Kind:\"execution_options\"}});os.Exit(1)};raw:=map[string]json.RawMessage{};dec:=json.NewDecoder(os.Stdin);if err:=dec.Decode(&raw);err!=nil{report(inputError(\"\",err.Error()));os.Exit(1)};var trailing json.RawMessage;if err:=dec.Decode(&trailing);err!=io.EOF{if err==nil{report(inputError(\"\",\"multiple JSON values\"))}else{report(inputError(\"\",err.Error()))};os.Exit(1)};")
+	fmt.Fprint(b, "func main(){flags:=flag.NewFlagSet(\"program\",flag.ContinueOnError);flags.SetOutput(io.Discard);steps:=flags.Uint64(\"steps\",100000,\"semantic execution step budget\");if flags.Parse(os.Args[1:])!=nil||flags.NArg()!=0{report(&diagnostic{Category:\"usage\",Message:\"program [-steps N]\",At:origin{Kind:\"command\"}});os.Exit(1)};if *steps==0{report(&diagnostic{Category:\"execution_budget\",Message:\"step budget must be positive\",At:origin{Kind:\"execution_options\"}});os.Exit(1)};data,err:=io.ReadAll(os.Stdin);if err!=nil{report(inputError(\"\",err.Error()));os.Exit(1)};if err:=rejectDuplicateJSON(data);err!=nil{report(inputError(\"\",err.Error()));os.Exit(1)};raw:=map[string]json.RawMessage{};dec:=json.NewDecoder(bytes.NewReader(data));if err:=dec.Decode(&raw);err!=nil{report(inputError(\"\",err.Error()));os.Exit(1)};")
 	for _, in := range g.c.Inputs {
 		id := "input:" + in.ID
 		binding := g.input[id]

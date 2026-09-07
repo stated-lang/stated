@@ -1,0 +1,1 @@
+Collect the target values in encounter order into a fresh sequence. Retain every occurrence. Replace each retained value with the lower-bound position of the doubled value of that value in a copy of the reference sequence before appending it.

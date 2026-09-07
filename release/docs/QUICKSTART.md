@@ -42,7 +42,8 @@ release paths.
    success, and write one JSON diagnostic to stderr with a nonzero exit on
    failure.
 
-5. Run all ten release examples through both engines:
+5. Run all ten original release examples and the separately counted repair
+   regressions through both engines:
 
    ```sh
    go run ./release/acceptance

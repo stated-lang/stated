@@ -161,25 +161,44 @@ the vocabulary phrase alone does not make every combination legal.
 
 ## Traversal, collection, and aggregation
 
-The main collection shape is:
+For an existing context reference whose phrase does not include the occurrence
+noun, the main collection shape is:
 
 ```text
-Collect SEQUENCE [in encounter order] into a fresh sequence.
+Collect SEQUENCE-REFERENCE values [in encounter order] into a fresh sequence.
 Retain every occurrence.
 ```
 
-or a vocabulary-selected production shape such as `Collect the distinct values
-of SEQUENCE in encounter order into a fresh sequence.`. Retention may instead
-be conditional (`Retain each value only when CONDITION.`), and may add:
+For example, a context form `the input` composes as `Collect the input values
+...`; `values` is the vocabulary-selected occurrence noun, not part of that
+context reference. The fixed noun remains required after every ordinary
+context reference, including a form ending in `sequence`: `Collect the
+reference sequence values ...`. A vocabulary-selected sequence concept supplies its own
+complete phrase, as in `Collect the distinct values of the reference sequence
+in encounter order into a fresh sequence.`. Prepared result phrases such as
+`those values` are likewise complete sequence phrases where the grammar admits
+them. Retention may instead be conditional (`Retain each value only when
+CONDITION.`), and may add:
 
 ```text
 Replace each retained value with SCALAR before appending it.
 ```
 
 Traversal is increasing position and stable. The current occurrence is bound
-once. Conditions are ordered; rejected occurrences skip their update and
-transformation. Fresh destinations are private, accept appends synchronously,
-and are copied at return. Source and result never alias.
+once. Conjunction uses the explicit bounded form:
+
+```text
+PREDICATE and it PREDICATE [, and it PREDICATE]...
+```
+
+Operands evaluate in authored order. Evaluation stops at the first false
+operand, and an error stops the conjunction; in either case later operands are
+not evaluated or charged. All operands are still parsed, resolved, type-checked,
+and inspected by the Go backend before execution. Rejected occurrences skip
+their update and transformation. Fresh destinations are private, accept
+appends synchronously, and are copied at return. Membership against `the
+collected sequence` observes the actual transformed destination accumulated so
+far, not a hidden set of original inputs.
 
 Aggregations use a vocabulary aggregation phrase followed by a sequence, for
 example:
@@ -253,6 +272,19 @@ linear membership; accepted values are recorded before enqueue. Expansion
 neighbors retain encounter order. The target test happens after result append
 and before expansion, so a matched vertex's row is not read. Worklist,
 discovered, and result storage is fresh per activation.
+
+The opening clause composes as follows:
+
+```text
+Process SEQUENCE-REFERENCE values using a first-in, first-out worklist.
+Process COMPLETE-VALUE-SEQUENCE-PHRASE using a first-in, first-out worklist.
+```
+
+Thus a context reference `the seed` uses `Process the seed values ...`, while a
+context form ending in `sequence` uses `Process the seed sequence values ...`,
+and a prepared result `those values` uses the natural `Process those values ...`.
+The former release wording `Process those values values ...` remains accepted
+as a bounded legacy spelling; new descriptions should use the natural form.
 
 LIFO admission-time discovery establishes the documented pending order only. It
 does not claim recursive DFS entry/exit semantics.

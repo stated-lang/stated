@@ -13,10 +13,12 @@ The package contains:
 - [`docs/SUPPORT.md`](docs/SUPPORT.md): separate language, interpreter, backend, and acceptance coverage;
 - [`examples`](examples): ten runnable descriptions and contexts;
 - [`acceptance/corpus.json`](acceptance/corpus.json): runtime inputs, independent expected values, provenance, and strategy commitments;
+- [`regressions`](regressions) and [`acceptance/regressions.json`](acceptance/regressions.json): separately counted implementation repairs for the frozen blockers;
 - [`acceptance/main.go`](acceptance/main.go): the reproducible differential runner;
 - [`docs/AUTHORING-TRIAL.md`](docs/AUTHORING-TRIAL.md): instructions for a later independent trial.
 
-From the repository root, run the complete acceptance corpus with:
+From the repository root, run the unchanged ten-example corpus and the
+separately reported repair regressions with:
 
 ```sh
 go run ./release/acceptance

@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strconv"
+	"strings"
 
 	"defdesc2/engineering"
 )
@@ -25,15 +26,23 @@ type manifest struct {
 }
 
 type example struct {
-	ID              string        `json:"id"`
-	Source          string        `json:"source"`
-	Context         string        `json:"context"`
-	Origin          string        `json:"origin"`
-	Strategy        []string      `json:"strategy"`
-	GeneratedGo     bool          `json:"generated_go"`
-	BudgetProbeCase string        `json:"budget_probe_case"`
-	Cases           []successCase `json:"cases"`
-	Failures        []failureCase `json:"failures"`
+	ID              string         `json:"id"`
+	Source          string         `json:"source"`
+	Context         string         `json:"context"`
+	Origin          string         `json:"origin"`
+	Strategy        []string       `json:"strategy"`
+	GeneratedGo     bool           `json:"generated_go"`
+	BudgetProbeCase string         `json:"budget_probe_case"`
+	Cases           []successCase  `json:"cases"`
+	Failures        []failureCase  `json:"failures"`
+	InputFailures   []inputFailure `json:"input_failures"`
+}
+
+type inputFailure struct {
+	Name            string `json:"name"`
+	Input           string `json:"input"`
+	Category        string `json:"category"`
+	MessageContains string `json:"message_contains"`
 }
 
 type successCase struct {
@@ -123,6 +132,10 @@ func runGenerated(bin string, input json.RawMessage, budget uint64) (resultEnvel
 	command.Stdout, command.Stderr = &stdout, &stderr
 	err := command.Run()
 	if err != nil {
+		var exitError *exec.ExitError
+		if !errors.As(err, &exitError) || exitError.ExitCode() == 0 {
+			return resultEnvelope{}, nil, fmt.Errorf("generated program did not report a nonzero process exit: %w", err)
+		}
 		if stdout.Len() != 0 {
 			return resultEnvelope{}, nil, fmt.Errorf("failed generated program emitted stdout %q", stdout.String())
 		}
@@ -176,6 +189,13 @@ func main() {
 	if len(corpus.Examples) != 10 {
 		fatal(fmt.Errorf("acceptance corpus has %d examples; want 10", len(corpus.Examples)))
 	}
+	var regressions manifest
+	if err := decodeFile(filepath.Join(root, "release/acceptance/regressions.json"), &regressions); err != nil {
+		fatal(err)
+	}
+	if regressions.Vocabulary != corpus.Vocabulary || regressions.Profile != corpus.Profile || len(regressions.Examples) == 0 {
+		fatal(fmt.Errorf("regression set must use the maintained bundle and contain examples"))
+	}
 	var vocabulary engineering.Vocabulary
 	if err := decodeFile(filepath.Join(root, corpus.Vocabulary), &vocabulary); err != nil {
 		fatal(err)
@@ -193,105 +213,121 @@ func main() {
 	}
 	defer os.RemoveAll(buildRoot)
 
-	passed := 0
-	for _, item := range corpus.Examples {
-		if item.ID == "" || item.Origin == "" || len(item.Strategy) == 0 || !item.GeneratedGo || len(item.Cases) == 0 {
-			fatal(fmt.Errorf("%q has incomplete release metadata", item.ID))
-		}
-		hasBoundary := false
-		for _, test := range item.Cases {
-			hasBoundary = hasBoundary || test.Boundary
-		}
-		if !hasBoundary {
-			fatal(fmt.Errorf("%s has no boundary case", item.ID))
-		}
-		var context engineering.Context
-		if err := decodeFile(filepath.Join(root, item.Context), &context); err != nil {
-			fatal(fmt.Errorf("%s context: %w", item.ID, err))
-		}
-		source, err := os.ReadFile(filepath.Join(root, item.Source))
-		if err != nil {
-			fatal(fmt.Errorf("%s source: %w", item.ID, err))
-		}
-		composition, err := engineering.Compile(string(source), context, vocabulary, profile)
-		if err != nil {
-			fatal(fmt.Errorf("%s compile: %w", item.ID, err))
-		}
-		bin, err := buildGenerated(root, item.ID, composition, buildRoot)
-		if err != nil {
-			fatal(fmt.Errorf("%s: %w", item.ID, err))
-		}
-		caseSteps := map[string]uint64{}
-		for _, test := range item.Cases {
-			actuals, err := engineering.DecodeRuntimeInputs(test.Inputs, composition.Inputs)
-			if err != nil {
-				fatal(fmt.Errorf("%s/%s inputs: %w", item.ID, test.Name, err))
+	runSet := func(label string, examples []example) int {
+		passed := 0
+		for _, item := range examples {
+			if item.ID == "" || item.Origin == "" || len(item.Strategy) == 0 || !item.GeneratedGo || len(item.Cases) == 0 {
+				fatal(fmt.Errorf("%q has incomplete release metadata", item.ID))
 			}
-			interpreted, err := engineering.Execute(composition, actuals, engineering.ExecutionOptions{StepBudget: engineering.DefaultStepBudget})
-			if err != nil {
-				fatal(fmt.Errorf("%s/%s interpreter: %w", item.ID, test.Name, err))
-			}
-			interpretedResult, err := envelope(interpreted)
-			if err != nil {
-				fatal(err)
-			}
-			generated, diagnostic, err := runGenerated(bin, test.Inputs, engineering.DefaultStepBudget)
-			if err != nil || diagnostic != nil {
-				fatal(fmt.Errorf("%s/%s generated: %v diagnostic=%v", item.ID, test.Name, err, diagnostic))
-			}
-			interpreterExpected, err := equalJSON(interpretedResult.Result, test.Expected)
-			if err != nil {
-				fatal(err)
-			}
-			generatedExpected, err := equalJSON(generated.Result, test.Expected)
-			if err != nil {
-				fatal(err)
-			}
-			if interpretedResult.ResultType != test.ResultType || generated.ResultType != test.ResultType || !interpreterExpected || !generatedExpected || interpretedResult.Steps != generated.Steps {
-				fatal(fmt.Errorf("%s/%s mismatch: expected %s:%s; interpreter=%s:%s steps=%d; generated=%s:%s steps=%d", item.ID, test.Name, test.ResultType, test.Expected, interpretedResult.ResultType, interpretedResult.Result, interpretedResult.Steps, generated.ResultType, generated.Result, generated.Steps))
-			}
-			caseSteps[test.Name] = interpretedResult.Steps
-			passed++
-		}
-		for _, test := range item.Failures {
-			actuals, err := engineering.DecodeRuntimeInputs(test.Inputs, composition.Inputs)
-			if err != nil {
-				fatal(fmt.Errorf("%s/%s inputs: %w", item.ID, test.Name, err))
-			}
-			_, interpreterErr := engineering.Execute(composition, actuals, engineering.ExecutionOptions{StepBudget: engineering.DefaultStepBudget})
-			_, generatedDiagnostic, generatedErr := runGenerated(bin, test.Inputs, engineering.DefaultStepBudget)
-			if generatedErr != nil || diagnosticCategory(interpreterErr) != test.Category || generatedDiagnostic == nil || generatedDiagnostic.Category != test.Category {
-				fatal(fmt.Errorf("%s/%s expected failure %s; interpreter=%v generated=%v/%v", item.ID, test.Name, test.Category, interpreterErr, generatedDiagnostic, generatedErr))
-			}
-			passed++
-		}
-		if item.BudgetProbeCase != "" {
-			steps, ok := caseSteps[item.BudgetProbeCase]
-			if !ok || steps < 1 {
-				fatal(fmt.Errorf("%s budget probe names no successful case", item.ID))
-			}
-			var probe successCase
+			hasBoundary := false
 			for _, test := range item.Cases {
-				if test.Name == item.BudgetProbeCase {
-					probe = test
+				hasBoundary = hasBoundary || test.Boundary
+			}
+			if !hasBoundary {
+				fatal(fmt.Errorf("%s has no boundary case", item.ID))
+			}
+			var context engineering.Context
+			if err := decodeFile(filepath.Join(root, item.Context), &context); err != nil {
+				fatal(fmt.Errorf("%s context: %w", item.ID, err))
+			}
+			source, err := os.ReadFile(filepath.Join(root, item.Source))
+			if err != nil {
+				fatal(fmt.Errorf("%s source: %w", item.ID, err))
+			}
+			composition, err := engineering.Compile(string(source), context, vocabulary, profile)
+			if err != nil {
+				fatal(fmt.Errorf("%s compile: %w", item.ID, err))
+			}
+			bin, err := buildGenerated(root, item.ID, composition, buildRoot)
+			if err != nil {
+				fatal(fmt.Errorf("%s: %w", item.ID, err))
+			}
+			caseSteps := map[string]uint64{}
+			for _, test := range item.Cases {
+				actuals, err := engineering.DecodeRuntimeInputs(test.Inputs, composition.Inputs)
+				if err != nil {
+					fatal(fmt.Errorf("%s/%s inputs: %w", item.ID, test.Name, err))
 				}
+				interpreted, err := engineering.Execute(composition, actuals, engineering.ExecutionOptions{StepBudget: engineering.DefaultStepBudget})
+				if err != nil {
+					fatal(fmt.Errorf("%s/%s interpreter: %w", item.ID, test.Name, err))
+				}
+				interpretedResult, err := envelope(interpreted)
+				if err != nil {
+					fatal(err)
+				}
+				generated, diagnostic, err := runGenerated(bin, test.Inputs, engineering.DefaultStepBudget)
+				if err != nil || diagnostic != nil {
+					fatal(fmt.Errorf("%s/%s generated: %v diagnostic=%v", item.ID, test.Name, err, diagnostic))
+				}
+				interpreterExpected, err := equalJSON(interpretedResult.Result, test.Expected)
+				if err != nil {
+					fatal(err)
+				}
+				generatedExpected, err := equalJSON(generated.Result, test.Expected)
+				if err != nil {
+					fatal(err)
+				}
+				if interpretedResult.ResultType != test.ResultType || generated.ResultType != test.ResultType || !interpreterExpected || !generatedExpected || interpretedResult.Steps != generated.Steps {
+					fatal(fmt.Errorf("%s/%s mismatch: expected %s:%s; interpreter=%s:%s steps=%d; generated=%s:%s steps=%d", item.ID, test.Name, test.ResultType, test.Expected, interpretedResult.ResultType, interpretedResult.Result, interpretedResult.Steps, generated.ResultType, generated.Result, generated.Steps))
+				}
+				caseSteps[test.Name] = interpretedResult.Steps
+				passed++
 			}
-			actuals, _ := engineering.DecodeRuntimeInputs(probe.Inputs, composition.Inputs)
-			exact, exactErr := engineering.Execute(composition, actuals, engineering.ExecutionOptions{StepBudget: steps})
-			exactGenerated, exactDiagnostic, runErr := runGenerated(bin, probe.Inputs, steps)
-			if exactErr != nil || runErr != nil || exactDiagnostic != nil || exact.Steps != steps || exactGenerated.Steps != steps {
-				fatal(fmt.Errorf("%s exact budget %d failed", item.ID, steps))
+			for _, test := range item.Failures {
+				actuals, err := engineering.DecodeRuntimeInputs(test.Inputs, composition.Inputs)
+				if err != nil {
+					fatal(fmt.Errorf("%s/%s inputs: %w", item.ID, test.Name, err))
+				}
+				_, interpreterErr := engineering.Execute(composition, actuals, engineering.ExecutionOptions{StepBudget: engineering.DefaultStepBudget})
+				_, generatedDiagnostic, generatedErr := runGenerated(bin, test.Inputs, engineering.DefaultStepBudget)
+				if generatedErr != nil || diagnosticCategory(interpreterErr) != test.Category || generatedDiagnostic == nil || generatedDiagnostic.Category != test.Category {
+					fatal(fmt.Errorf("%s/%s expected failure %s; interpreter=%v generated=%v/%v", item.ID, test.Name, test.Category, interpreterErr, generatedDiagnostic, generatedErr))
+				}
+				passed++
 			}
-			_, belowErr := engineering.Execute(composition, actuals, engineering.ExecutionOptions{StepBudget: steps - 1})
-			_, belowDiagnostic, runErr := runGenerated(bin, probe.Inputs, steps-1)
-			if runErr != nil || diagnosticCategory(belowErr) != "execution_budget" || belowDiagnostic == nil || belowDiagnostic.Category != "execution_budget" {
-				fatal(fmt.Errorf("%s one-below budget %d mismatch", item.ID, steps-1))
+			for _, test := range item.InputFailures {
+				input := json.RawMessage(test.Input)
+				_, interpreterErr := engineering.DecodeRuntimeInputs(input, composition.Inputs)
+				_, generatedDiagnostic, generatedErr := runGenerated(bin, input, engineering.DefaultStepBudget)
+				var interpreterDiagnostic *engineering.Diagnostic
+				if generatedErr != nil || !errors.As(interpreterErr, &interpreterDiagnostic) || interpreterDiagnostic.Category != test.Category || generatedDiagnostic == nil || generatedDiagnostic.Category != test.Category || !strings.Contains(interpreterDiagnostic.Message, test.MessageContains) || !strings.Contains(generatedDiagnostic.Message, test.MessageContains) {
+					fatal(fmt.Errorf("%s/%s expected input failure %s containing %q; interpreter=%v generated=%v/%v", item.ID, test.Name, test.Category, test.MessageContains, interpreterErr, generatedDiagnostic, generatedErr))
+				}
+				passed++
 			}
-			passed += 2
+			if item.BudgetProbeCase != "" {
+				steps, ok := caseSteps[item.BudgetProbeCase]
+				if !ok || steps < 1 {
+					fatal(fmt.Errorf("%s budget probe names no successful case", item.ID))
+				}
+				var probe successCase
+				for _, test := range item.Cases {
+					if test.Name == item.BudgetProbeCase {
+						probe = test
+					}
+				}
+				actuals, _ := engineering.DecodeRuntimeInputs(probe.Inputs, composition.Inputs)
+				exact, exactErr := engineering.Execute(composition, actuals, engineering.ExecutionOptions{StepBudget: steps})
+				exactGenerated, exactDiagnostic, runErr := runGenerated(bin, probe.Inputs, steps)
+				if exactErr != nil || runErr != nil || exactDiagnostic != nil || exact.Steps != steps || exactGenerated.Steps != steps {
+					fatal(fmt.Errorf("%s exact budget %d failed", item.ID, steps))
+				}
+				_, belowErr := engineering.Execute(composition, actuals, engineering.ExecutionOptions{StepBudget: steps - 1})
+				_, belowDiagnostic, runErr := runGenerated(bin, probe.Inputs, steps-1)
+				if runErr != nil || diagnosticCategory(belowErr) != "execution_budget" || belowDiagnostic == nil || belowDiagnostic.Category != "execution_budget" {
+					fatal(fmt.Errorf("%s one-below budget %d mismatch", item.ID, steps-1))
+				}
+				passed += 2
+			}
+			fmt.Printf("PASS %-38s cases=%d failures=%d input_failures=%d\n", item.ID, len(item.Cases), len(item.Failures), len(item.InputFailures))
 		}
-		fmt.Printf("PASS %-29s cases=%d failures=%d\n", item.ID, len(item.Cases), len(item.Failures))
+		fmt.Printf("PASS release %s: %d examples, %d checks; standalone programs built once per example\n", label, len(examples), passed)
+		return passed
 	}
-	fmt.Printf("PASS release acceptance: 10 examples, %d checks; standalone programs built once per example\n", passed)
+	originalChecks := runSet("original corpus", corpus.Examples)
+	regressionChecks := runSet("repair regressions", regressions.Examples)
+	fmt.Printf("PASS release acceptance: original=10 examples/%d checks regressions=%d examples/%d checks\n", originalChecks, len(regressions.Examples), regressionChecks)
 }
 
 func fatal(err error) {
