@@ -526,3 +526,62 @@ func TestCheckpoint37NestedStoppingDefinitionsAreFreshAndContained(t *testing.T)
 		t.Fatal("returned result aliases later execution")
 	}
 }
+
+// This closes the caller-control evidence gap: the stopping definition runs
+// inside an actual traversal activation, and its local exit cannot stop that
+// caller before the next outer occurrence is processed.
+func TestCheckpoint37InnerStopDoesNotEscapeCallerTraversal(t *testing.T) {
+	_, v, p := checkpoint37Config(t)
+	v.Definitions = append(v.Definitions, Definition{ID: "stopping-worklist-in-traversal", Result: "sequence<int64>", BodyFile: "stopping-worklist-in-traversal.txt", Participants: []Formal{
+		{ID: "wrapper-seeds", Forms: []string{"the seed"}, Type: "sequence<int64>", Access: "read_only"},
+		{ID: "wrapper-rows", Forms: []string{"the adjacency sequences"}, Type: "sequence<sequence<int64>>", Access: "read_only"},
+		{ID: "wrapper-target", Forms: []string{"the target"}, Type: "int64", Access: "read_only"},
+	}})
+	v.Sources["stopping-worklist-in-traversal.txt"] = fifoStop37
+	c := Context{Inputs: []Input{
+		{ID: "outer", Type: "sequence<int64>"}, {ID: "seeds", Type: "sequence<int64>"},
+		{ID: "rows", Type: "sequence<sequence<int64>>"}, {ID: "target", Type: "int64"},
+	}}
+	library, err := newDefinitionLibrary(v, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = library.checkAll(); err != nil {
+		t.Fatal(err)
+	}
+	r := &resolver{library: library, v: v, profile: p, context: c, out: &Composition{Inputs: c.Inputs, Commitments: map[string]Commitment{}}}
+	root := &Node{Kind: "value_scope", Type: "sequence<int64>", ID: r.id("callerScope"), Rule: &Commitment{"copy_on_return", Origin{Kind: "test"}}, Origins: []Origin{{Kind: "test"}}}
+	store, create := r.create("sequence", Origin{Kind: "test"})
+	store.Owner, store.Lifetime = root.ID, Commitment{"private_until_scope_returns", Origin{Kind: "test"}}
+	outer, current := r.traverse(Reference{ID: "input:outer", Type: "sequence<int64>"}, Origin{Kind: "test"}, nil)
+	instance, err := r.instantiate(Realization{Kind: "composed", Definition: "stopping-worklist-in-traversal", Bindings: []Binding{
+		{Formal: "wrapper-target", Actual: "target"}, {Formal: "wrapper-rows", Actual: "rows"}, {Formal: "wrapper-seeds", Actual: "seeds"},
+	}}, map[string]Reference{
+		"seeds": {ID: "input:seeds", Type: "sequence<int64>"}, "rows": {ID: "input:rows", Type: "sequence<sequence<int64>>"}, "target": {ID: "input:target", Type: "int64"},
+	}, Origin{Kind: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	afterInner := r.update(store, current, Origin{Kind: "test"})
+	outer.Items = []*Node{}
+	outer.Items = append(outer.Items, mustConsume37(t, r, instance, Binder{ID: r.id("innerResult"), Type: "sequence<int64>", Origin: Origin{Kind: "test"}}, afterInner))
+	ret := &Node{Kind: "return_value", Type: "sequence<int64>", Source: &Reference{ID: store.ID, Type: store.Type}, Rule: &Commitment{"copy_on_return", Origin{Kind: "test"}}, Origins: []Origin{{Kind: "test"}}}
+	root.Items = []*Node{create, outer, ret}
+	composition := &Composition{Version: "engineering-composition-v1", Inputs: c.Inputs, Body: root, Commitments: map[string]Commitment{}}
+	x, err := Execute(composition, map[string]RuntimeValue{
+		"outer": RuntimeSequence([]int64{10, 20}), "seeds": RuntimeSequence([]int64{0}),
+		"rows": RuntimeNestedSequence([][]int64{{1}, {}}), "target": RuntimeInt(0),
+	}, ExecutionOptions{StepBudget: DefaultStepBudget, Trace: true})
+	if err != nil || !reflect.DeepEqual(*x.Collection, []int64{10, 20}) || len(events36(x, "iteration_exit")) != 2 {
+		t.Fatalf("caller continuation=%v/%v exits=%d", x.Collection, err, len(events36(x, "iteration_exit")))
+	}
+}
+
+func mustConsume37(t *testing.T, r *resolver, producer *Node, binder Binder, consumer *Node) *Node {
+	t.Helper()
+	n, err := r.consumeResult(producer, binder, consumer, Origin{Kind: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}

@@ -6,8 +6,8 @@ This index separates current entry points, historical checkpoint records, and de
 
 - [README](../README.md) — project overview, commands, and public entry points.
 - [Checkpoint 1 language specification](checkpoints/checkpoint-1/SPEC.md) — grammar and behavior of the original expression language.
-- [Latest checkpoint](checkpoints/checkpoint-37/CHECKPOINT-37.md) — explicit inclusive target stopping before expansion.
-- [Latest execution evidence](checkpoints/checkpoint-37/EXECUTION.md) — checkpoint 37 runtime and verification coverage.
+- [Latest checkpoint](checkpoints/checkpoint-38/CHECKPOINT-38.md) — append-only source-defined recurrence tabulation.
+- [Latest execution evidence](checkpoints/checkpoint-38/EXECUTION.md) — checkpoint 38 runtime and verification coverage.
 
 ## Checkpoint history
 
@@ -51,6 +51,7 @@ This index separates current entry points, historical checkpoint records, and de
 | 35 | [Checkpoint 35](checkpoints/checkpoint-35/CHECKPOINT-35.md) | [Execution](checkpoints/checkpoint-35/EXECUTION.md) |
 | 36 | [Checkpoint 36](checkpoints/checkpoint-36/CHECKPOINT-36.md) | [Execution](checkpoints/checkpoint-36/EXECUTION.md) |
 | 37 | [Checkpoint 37](checkpoints/checkpoint-37/CHECKPOINT-37.md) | [Execution](checkpoints/checkpoint-37/EXECUTION.md) |
+| 38 | [Checkpoint 38](checkpoints/checkpoint-38/CHECKPOINT-38.md) | [Execution](checkpoints/checkpoint-38/EXECUTION.md) |
 
 ## Proposals and reviews
 

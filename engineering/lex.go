@@ -119,10 +119,21 @@ type rawDocument struct {
 	accumulation *rawAccumulation
 	repetition   *rawRepetition
 	worklist     *rawWorklist
+	tabulation   *rawTabulation
 	outcome      Term
 	origin       Origin
 	inputs       []rawRef
 	activities   []*rawActivity
+}
+
+// rawTabulation records only the general append-only relationship. The
+// recurrence term supplies behavior through its ordinary definition; its
+// vocabulary identity is never interpreted by the resolver or evaluator.
+type rawTabulation struct {
+	seeds      rawRef
+	length     rawRef
+	recurrence termUse
+	origin     Origin
 }
 
 // rawWorklist retains the grammatical relationships needed by lowering. In
@@ -629,7 +640,53 @@ func (p *parser) document() (*rawDocument, error) {
 	}
 	d := &rawDocument{}
 	start := p.pos
-	if p.eat("Process") {
+	if p.eat("Build a table from") {
+		t := &rawTabulation{}
+		t.seeds = p.sequenceRef(false)
+		p.need("values in encounter order. Until its length reaches")
+		t.length = p.scalarRef()
+		p.need("length, extend it using")
+		recurrenceStart := p.pos
+		type match struct {
+			term Term
+			end  int
+		}
+		var matches []match
+		for _, term := range p.v.Terms {
+			_, _, ok := parameterizedIntegerParticipants(term)
+			if !ok {
+				continue
+			}
+			for _, form := range term.Forms {
+				p.pos = recurrenceStart
+				if p.eat(form) {
+					matches = append(matches, match{term, p.pos})
+				}
+			}
+		}
+		p.pos = recurrenceStart
+		if len(matches) != 1 {
+			diagnostic := &Diagnostic{Category: "reference", Message: "tabulation extension needs exactly one declared sequence-plus-integer recurrence", Reference: p.tokens[p.pos].text, At: p.at()}
+			for _, candidate := range matches {
+				diagnostic.Candidates = append(diagnostic.Candidates, Candidate{candidate.term.ID, vo(candidate.term)})
+			}
+			if p.err == nil {
+				p.err = diagnostic
+			}
+		} else {
+			p.pos = matches[0].end
+			t.recurrence = termUse{matches[0].term, p.span(recurrenceStart)}
+		}
+		p.need(". Return the completed table.")
+		t.origin = p.span(start)
+		d.tabulation, d.origin = t, t.origin
+		d.inputs = []rawRef{t.seeds, t.length}
+		if p.err == nil && p.tokens[p.pos].text != "<eof>" && !(p.boundary == "otherwise" && p.matches("Otherwise")) {
+			p.fail("syntax", "unrecognized trailing material", p.tokens[p.pos].text, p.at())
+		}
+		d.preparations, d.prepBase = local, base
+		return d, p.err
+	} else if p.eat("Process") {
 		w := &rawWorklist{origin: p.span(start)}
 		w.seeds = p.sequenceRef(false)
 		p.need("values using a")

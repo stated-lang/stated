@@ -567,7 +567,7 @@ func (e *evaluator) preflight(n *Node, path string) error {
 			return unsupported("unsupported relative-position relation")
 		}
 	case "repeat":
-		if n.ID == "" || n.Type != "unit" || len(n.Items) < 2 || n.Rule == nil || (n.Rule.Value != "post_update_targeted_exit" && n.Rule.Value != "pre_update_targeted_exit") {
+		if n.ID == "" || n.Type != "unit" || len(n.Items) < 1 || n.Rule == nil || (n.Rule.Value != "post_update_targeted_exit" && n.Rule.Value != "pre_update_targeted_exit") {
 			return unsupported("iteration requires identity, ordered work, and a supported targeted exit policy")
 		}
 	case "create_store":

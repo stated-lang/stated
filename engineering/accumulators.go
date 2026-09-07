@@ -300,8 +300,10 @@ func (e *evaluator) evalScalar(n *Node, env *activation, id uint64) (flow, error
 		}
 		index := int(attempted)
 		value := source.values[index]
-		operand := TraceOperand{Reference: positionResult.scalarReference, ReferenceActivation: env.referenceActivation(positionResult.scalarReference), Value: attempted, Source: positionResult.scalarSource, SourceActivation: positionResult.scalarActivation, Position: positionResult.scalarPosition}
-		e.emit(n, id, TraceEvent{Kind: "indexed_read", Source: source.id, SourceActivation: source.activation, Position: position(index), Length: position(len(source.values)), Value: intValue(value), Left: &operand, ResultType: "int64"})
+		if e.options.Trace {
+			operand := TraceOperand{Reference: positionResult.scalarReference, ReferenceActivation: env.referenceActivation(positionResult.scalarReference), Value: attempted, Source: positionResult.scalarSource, SourceActivation: positionResult.scalarActivation, Position: positionResult.scalarPosition}
+			e.emit(n, id, TraceEvent{Kind: "indexed_read", Source: source.id, SourceActivation: source.activation, Position: position(index), Length: position(len(source.values)), Value: intValue(value), Left: &operand, ResultType: "int64"})
+		}
 		return flow{kind: integerResult, integer: value, scalarReference: n.ID, scalarSource: n.ID, scalarActivation: id}, nil
 	case "row_read":
 		positionResult, err := e.eval(n.Items[0], env)

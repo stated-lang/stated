@@ -1,0 +1,6 @@
+{
+  "inputs": [
+    {"id": "seeds", "forms": ["the seed"], "type": "sequence<int64>"},
+    {"id": "length", "forms": ["the requested"], "type": "int64"}
+  ]
+}
