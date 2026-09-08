@@ -43,9 +43,10 @@ fragments, and assets.
 
 ## GitHub Pages settings
 
-This checkout has no Git remote, so an owner, repository name, Pages URL, and
-publishing access cannot be stated or tested yet. After pushing to the intended
-GitHub repository:
+The source repository is [stated-lang/stated](https://github.com/stated-lang/stated),
+and the public site is deployed at
+[stated-lang.github.io/stated](https://stated-lang.github.io/stated/).
+GitHub Pages is configured to use **GitHub Actions** as its source:
 
 1. Open **Settings → Pages**.
 2. Under **Build and deployment**, set **Source** to **GitHub Actions**.
@@ -59,8 +60,8 @@ runs build with a base path derived from the actual repository name, upload only
 environment. User/organization Pages repositories ending in `.github.io` build
 at `/`; other repositories build at `/<repository>/`.
 
-Do not claim a live URL until the deployment job reports its `page_url` and that
-URL has been checked publicly.
+The deployment job reports its `page_url`; the release checklist also checks that
+URL publicly after deployment.
 
 ## Representative browser captures
 

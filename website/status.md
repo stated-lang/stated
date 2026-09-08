@@ -21,4 +21,4 @@ The malformed Boolean form `A and B, C` is still accepted even though documented
 
 ## Deployment status
 
-Deployment cannot be enabled from this checkout alone because `git remote -v` reports no remote, so no owner, repository name, public URL, or publishing access can be verified. The included Pages workflow derives the repository subpath from GitHub’s event data and deploys only from `main` or a manual run. Publication still requires a real GitHub remote and the repository Pages source setting **GitHub Actions**.
+The source is published at [github.com/stated-lang/stated](https://github.com/stated-lang/stated), and the documentation is deployed to [stated-lang.github.io/stated](https://stated-lang.github.io/stated/). GitHub Pages uses **GitHub Actions** as its source. The workflow derives the repository subpath from GitHub’s event data and deploys only from `main` or a manual run; pull requests build and verify without publishing.
