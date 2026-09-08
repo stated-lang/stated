@@ -14,6 +14,23 @@ required.
 
 ## Contexts and types
 
+Self-declaring project documents may coordinate runtime declarations before
+the computation boundary:
+
+```text
+The program accepts an integer sequence named input, an integer named lower, and another integer named upper.
+The program computes the following result.
+COMPUTATION
+```
+
+Every item retains an explicit type and name. `and` makes every item mandatory
+and preserves authored binding order; declaration `or` is rejected because
+alternative input sets are unsupported. Comma lists require a final `and`,
+with an optional Oxford comma. `another` is valid only on a noninitial item
+whose explicit type appeared earlier in that same list. It declares a fresh
+name: it neither copies a value, requires unequal values, nor crosses a
+sentence. Initial `another`, omitted types, and duplicate names are errors.
+
 A source file has a separate context JSON object:
 
 ```json
@@ -185,20 +202,28 @@ Replace each retained value with SCALAR before appending it.
 ```
 
 Traversal is increasing position and stable. The current occurrence is bound
-once. Conjunction uses the explicit bounded form:
+once. Boolean coordination uses these bounded forms:
 
 ```text
-PREDICATE and it PREDICATE [, and it PREDICATE]...
+PREDICATE and it PREDICATE
+PREDICATE, it PREDICATE and it PREDICATE
+PREDICATE, it PREDICATE, and it PREDICATE
 ```
 
-Operands evaluate in authored order. Evaluation stops at the first false
-operand, and an error stops the conjunction; in either case later operands are
-not evaluated or charged. All operands are still parsed, resolved, type-checked,
-and inspected by the Go backend before execution. Rejected occurrences skip
-their update and transformation. Fresh destinations are private, accept
-appends synchronously, and are copied at return. Membership against `the
-collected sequence` observes the actual transformed destination accumulated so
-far, not a hidden set of original inputs.
+The same forms may end in `or`. `and` stops at the first false child; inclusive
+`or` stops at the first true child. Reached children run in authored order, and
+a reached error stops evaluation. Skipped children neither execute nor incur
+semantic step charges, but every child is parsed, resolved, type-checked, and
+inspected by the Go backend. Coordination wrappers and punctuation add no
+semantic charge, so equivalent comma and non-comma spellings have equal step
+budgets. Bare comma lists are rejected. Mixed `and`/`or` lists are rejected
+with a grouping diagnostic because this round has no Boolean grouping syntax
+and assigns neither connector precedence.
+
+Rejected occurrences skip their update and transformation. Fresh destinations
+are private, accept appends synchronously, and are copied at return. Membership
+against `the collected sequence` observes the actual transformed destination
+accumulated so far, not a hidden set of original inputs.
 
 Aggregations use a vocabulary aggregation phrase followed by a sequence, for
 example:
@@ -219,10 +244,10 @@ author a release program that requires it.
 
 ## Conditional computations
 
-The fixed outer form is:
+The fixed outer form admits the same coordination over complete comparisons:
 
 ```text
-If SCALAR INTEGER-RELATION SCALAR, COMPUTATION Otherwise, COMPUTATION
+If COMPARISON [and|or COMPARISON]..., COMPUTATION Otherwise, COMPUTATION
 ```
 
 Exactly one branch executes after the test. Both branches are nevertheless
@@ -230,6 +255,16 @@ parsed, resolved, type-checked, and inspected by the Go backend. Their result
 types must match. Directly nesting another conditional computation is not
 supported, although branch bodies can contain their own ordered activities and
 source-defined calls.
+
+Shared coordination applies to project input declarations, retention/inclusion
+Boolean conditions, and the complete scalar comparisons in an outer `If`.
+A connector inside a vocabulary phrase or nested scalar expression remains
+owned by that item grammar. Fixed `and` inside pair construction and checked
+arithmetic retains its construct-specific meaning. Construct-owned search,
+worklist, accumulation-stop, and repetition-guard relationships remain their
+existing single-test control grammar rather than becoming general enumeration
+sites. Output lists, records, unions, effect or statement sequencing, and forms
+such as `perform A and B` are not introduced.
 
 ## Sequential accumulation and repetition
 

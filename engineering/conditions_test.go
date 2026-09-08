@@ -366,7 +366,7 @@ func TestConditionLocalRejections(t *testing.T) {
 	for _, tc := range []struct{ tail, category, local string }{
 		{aboveCondition + " and.", "syntax", "."},
 		{aboveCondition + " and it.", "term", "."},
-		{aboveCondition + " or it " + absentCondition + ".", "syntax", "or"},
+		{aboveCondition + " and it " + absentCondition + " or it " + aboveCondition + ".", "syntax", "or"},
 		{"is greater than.", "reference", "."},
 		{"is absent from the collected sequence.", "syntax", "."},
 		{"is greater than the input.", "type", "the input"},

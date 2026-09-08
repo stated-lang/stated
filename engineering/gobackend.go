@@ -329,8 +329,8 @@ func (g *goEmitter) inspect(n *Node, path string, traversals, repetitions, searc
 		if n.Type != "int64" || len(n.Items) != 1 || n.Items[0] == nil || n.Items[0].Type != "pair<int64,int64>" {
 			return bad("invalid pair projection")
 		}
-	case "not", "and":
-		if n.Type != "boolean" || n.Kind == "not" && len(n.Items) != 1 || n.Kind == "and" && len(n.Items) < 2 {
+	case "not", "and", "or":
+		if n.Type != "boolean" || n.Kind == "not" && len(n.Items) != 1 || (n.Kind == "and" || n.Kind == "or") && len(n.Items) < 2 {
 			return bad("invalid boolean condition arity or result type")
 		}
 		for _, child := range n.Items {
@@ -685,6 +685,20 @@ func (g *goEmitter) emitValue(b *bytes.Buffer, n *Node, env *goScope) (string, e
 		fmt.Fprintf(b, "%s:=true\n", v)
 		for _, child := range n.Items {
 			fmt.Fprintf(b, "if %s{\n", v)
+			value, err := g.emitValue(b, child, env)
+			if err != nil {
+				return "", err
+			}
+			fmt.Fprintf(b, "%s=%s\n}\n", v, value)
+		}
+		return v, nil
+	case "or":
+		// Mirror the interpreter: each later operand, charge, and possible
+		// failure is generated inside the guard left false by its predecessors.
+		v := g.next(n, "condition")
+		fmt.Fprintf(b, "%s:=false\n", v)
+		for _, child := range n.Items {
+			fmt.Fprintf(b, "if !%s{\n", v)
 			value, err := g.emitValue(b, child, env)
 			if err != nil {
 				return "", err

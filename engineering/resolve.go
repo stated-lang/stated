@@ -1068,7 +1068,37 @@ func (r *resolver) retentionCondition(c *rawCondition, value Reference, store *S
 	if len(items) == 1 {
 		return items[0], nil
 	}
-	return &Node{Kind: "and", Type: "boolean", Items: items, Origins: []Origin{c.origin}}, nil
+	kind := c.kind
+	if kind == "" {
+		kind = "and"
+	}
+	return &Node{Kind: kind, Type: "boolean", Items: items, Origins: conditionOrigins(c)}, nil
+}
+
+func conditionOrigins(c *rawCondition) []Origin {
+	origins := []Origin{c.origin}
+	for _, connector := range c.connectors {
+		origins = append(origins, connector.Origin)
+		if connector.Comma != nil {
+			origins = append(origins, *connector.Comma)
+		}
+	}
+	return origins
+}
+
+func (r *resolver) scalarCondition(c *rawCondition) (*Node, error) {
+	items := make([]*Node, 0, len(c.comparisons))
+	for _, comparison := range c.comparisons {
+		test, err := r.resolveScalarComparison(comparison.left, comparison.right, nil, comparison.relation, comparison.origin, "conditional", false)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, test)
+	}
+	if len(items) == 1 {
+		return items[0], nil
+	}
+	return &Node{Kind: c.kind, Type: "boolean", Items: items, Origins: conditionOrigins(c)}, nil
 }
 
 func (r *resolver) resolveAggregation(d *rawDocument) error {
@@ -1132,7 +1162,7 @@ func (r *resolver) enclosePreparations(d *rawDocument) error {
 
 func (r *resolver) resolveConditional(d *rawDocument) error {
 	c := d.conditional
-	test, err := r.resolveScalarComparison(c.left, c.right, nil, c.relation, c.origin, "conditional", false)
+	test, err := r.scalarCondition(c.condition)
 	if err != nil {
 		return err
 	}

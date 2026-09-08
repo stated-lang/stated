@@ -121,8 +121,17 @@ type rawTest struct {
 	lookup *termUse
 }
 type rawCondition struct {
-	origin Origin
-	atoms  []*rawTest
+	origin      Origin
+	atoms       []*rawTest
+	kind        string
+	comparisons []rawComparison
+	connectors  []coordinationConnector
+}
+
+type rawComparison struct {
+	origin      Origin
+	relation    Term
+	left, right *rawScalar
 }
 
 type rawActivity struct {
@@ -234,11 +243,10 @@ type rawAccumulationStop struct {
 	limit    rawRef
 }
 type rawChoice struct {
-	origin      Origin
-	relation    Term
-	left, right *rawScalar
-	thenDoc     *rawDocument
-	elseDoc     *rawDocument
+	origin    Origin
+	condition *rawCondition
+	thenDoc   *rawDocument
+	elseDoc   *rawDocument
 }
 type parser struct {
 	tokens       []token
@@ -664,9 +672,23 @@ func (p *parser) document() (*rawDocument, error) {
 			p.fail("syntax", "directly nested conditional computation is not supported", "if", p.span(start))
 			return nil, p.err
 		}
-		left := p.scalarExpression(false)
-		relation := p.term("integer_relation", true)
-		right := p.scalarExpression(false)
+		parseComparison := func(q *parser, _ bool) rawComparison {
+			itemStart := q.pos
+			left := q.scalarExpression(false)
+			relation := q.term("integer_relation", true)
+			right := q.scalarExpression(false)
+			comparison := rawComparison{origin: q.span(itemStart), left: left, right: right}
+			if relation != nil {
+				comparison.relation = relation.term
+			}
+			return comparison
+		}
+		coord := parseCoordination(p, parseComparison, coordinationSpec{
+			Permitted: map[string]bool{"and": true, "or": true},
+			Kind:      func(connector string) string { return connector },
+			Boundary:  func(q *parser) bool { return q.matches("otherwise") },
+			Context:   "Boolean conditions",
+		})
 		p.need(",")
 		outer := append([]rawPreparation(nil), p.preparations...)
 		p.boundary = "otherwise"
@@ -685,9 +707,7 @@ func (p *parser) document() (*rawDocument, error) {
 			return nil, err
 		}
 		d := &rawDocument{preparations: local, prepBase: base, origin: p.span(start)}
-		if relation != nil {
-			d.conditional = &rawChoice{origin: p.span(start), relation: relation.term, left: left, right: right, thenDoc: thenDoc, elseDoc: elseDoc}
-		}
+		d.conditional = &rawChoice{origin: p.span(start), condition: &rawCondition{origin: coord.Origin, kind: coord.Kind, comparisons: coord.Items, connectors: coord.Connectors}, thenDoc: thenDoc, elseDoc: elseDoc}
 		return d, nil
 	}
 	d := &rawDocument{}
@@ -1282,15 +1302,19 @@ func (p *parser) inclusion() *rawCondition {
 		p.need("each")
 		p.term("value", true)
 		p.need("only when it")
-		start := p.pos
-		condition := &rawCondition{}
-		condition.atoms = append(condition.atoms, p.retentionAtom())
-		for p.err == nil && (p.eat(", and") || p.eat("and")) {
-			p.need("it")
-			condition.atoms = append(condition.atoms, p.retentionAtom())
+		parseAtom := func(q *parser, initial bool) *rawTest {
+			if !initial {
+				q.need("it")
+			}
+			return q.retentionAtom()
 		}
-		condition.origin = p.span(start)
-		return condition
+		coord := parseCoordination(p, parseAtom, coordinationSpec{
+			Permitted: map[string]bool{"and": true, "or": true},
+			Kind:      func(connector string) string { return connector },
+			Boundary:  func(q *parser) bool { return q.matches(".") },
+			Context:   "Boolean conditions",
+		})
+		return &rawCondition{origin: coord.Origin, atoms: coord.Items, kind: coord.Kind, connectors: coord.Connectors}
 	}
 	return nil
 }
