@@ -1,4 +1,15 @@
-# defdesc2
+# Stated
+
+The public learning site is authored in [`website/`](website/README.md). It takes
+new readers from a first self-declaring project through collections, search,
+worklists, tabulation, library authoring, and diagnostics. Build it locally with
+`npm ci && npm run docs:dev`; the preferred beginner compiler is
+`go build -o /tmp/defdesc-build ./cmd/defdesc-build`.
+
+The executable and package names still use the historical `defdesc`/`defdesc2`
+names. “Stated” is the public language name.
+
+## Implementation repository
 
 A small deterministic controlled-English compiler and interpreter, implemented in
 Go using only its standard library. Functions obtain meaning from their declared
@@ -84,4 +95,4 @@ for adversarially deep or expensive inputs. See the
 [checkpoint 1 handoff](docs/checkpoints/checkpoint-1/CHECKPOINT-1.md) and [language specification](docs/checkpoints/checkpoint-1/SPEC.md).
 
 Later checkpoint documents describe the separate engineering composition model;
-the [checkpoint 42 handoff](docs/checkpoints/checkpoint-42/CHECKPOINT-42.md) is the latest record.
+the [checkpoint 47 handoff](docs/checkpoints/checkpoint-47/CHECKPOINT-47.md) is the latest record.

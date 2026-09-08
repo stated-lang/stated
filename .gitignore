@@ -1,0 +1,6 @@
+node_modules/
+website/.vitepress/cache/
+website/.vitepress/dist/
+website/public/downloads/
+website/reference/vocabulary.md
+.DS_Store

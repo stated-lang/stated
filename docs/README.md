@@ -4,6 +4,9 @@ This index separates current entry points, historical checkpoint records, and de
 
 ## Start here
 
+- [Public Stated website sources](../website/README.md) — progressive course,
+  examples, reference, status, coverage inventory, verification, and GitHub Pages
+  publishing instructions. This is the preferred beginner entry point.
 - [PoC v0.1 release candidate](../release/README.md) — maintained authoring surface, library, examples, and acceptance runner.
 - [README](../README.md) — project overview, commands, and public entry points.
 - [Checkpoint 1 language specification](checkpoints/checkpoint-1/SPEC.md) — grammar and behavior of the original expression language.
