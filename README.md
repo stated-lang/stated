@@ -1,9 +1,9 @@
 # Stated
 
-The public learning site is authored in [`website/`](website/README.md). It takes
-new readers from a first self-declaring project through collections, search,
-worklists, tabulation, library authoring, and diagnostics. Build it locally with
-`npm ci && npm run docs:dev`; the preferred beginner compiler is
+The public learning site is [stated-lang.github.io](https://stated-lang.github.io/),
+with its source maintained separately in
+[stated-lang/stated-lang.github.io](https://github.com/stated-lang/stated-lang.github.io).
+The preferred beginner compiler is built with
 `go build -o /tmp/defdesc-build ./cmd/defdesc-build`.
 
 The executable and package names still use the historical `defdesc`/`defdesc2`

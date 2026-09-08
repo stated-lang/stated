@@ -1,4 +1,0 @@
-The program accepts an integer sequence named input.
-The program accepts an integer named threshold.
-The program computes the following result.
-First compute a copy of the input. Then collect the values above the threshold in that copy in encounter order into a fresh sequence. Retain every occurrence.

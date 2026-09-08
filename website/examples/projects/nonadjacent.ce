@@ -1,4 +1,0 @@
-The program accepts an integer sequence named input.
-The program accepts an integer named requested.
-The program computes the following result.
-Build a table from the sequence consisting of the difference of one and one using checked subtraction followed by the difference of one and one using checked subtraction values in encounter order. Until its length reaches the requested length, extend it using nonadjacent continuation over the input. Return the value at position the difference of the length of the completed table and one using checked subtraction in the completed table.
