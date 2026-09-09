@@ -1,5 +1,9 @@
 # CLI quickstart
 
+For source-declared named projects through the public `stated` CLI, see the
+[named-function guide](../../docs/NAMED-FUNCTIONS.md). The context-based
+`describe` workflow and single-composition backend below remain separate.
+
 ## Requirements
 
 Use Go 1.24 or newer. The repository's `go.mod` declares `go 1.24`; the release

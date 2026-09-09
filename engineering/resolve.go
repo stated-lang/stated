@@ -43,6 +43,10 @@ func compileSource(source string, context Context, vocabulary Vocabulary, profil
 	if e != nil {
 		return nil, e
 	}
+	return resolveDocument(raw, context, vocabulary, profile, library, definitionBody)
+}
+
+func resolveDocument(raw *rawDocument, context Context, vocabulary Vocabulary, profile Profile, library *definitionLibrary, definitionBody bool) (*Composition, error) {
 	if origin, found := raw.scalarReturnOrigin(); found && !definitionBody {
 		return nil, &Diagnostic{Category: "syntax", Message: "scalar return is admitted only in an ordinary definition body", At: origin}
 	}
@@ -53,8 +57,8 @@ func compileSource(source string, context Context, vocabulary Vocabulary, profil
 	for _, in := range context.Inputs {
 		r.out.Commitments["input:"+in.ID+".type"] = Commitment{in.Type, Origin{Kind: "context", Path: "inputs." + in.ID + ".type"}}
 	}
-	if e = r.resolve(raw); e != nil {
-		return nil, e
+	if err := r.resolve(raw); err != nil {
+		return nil, err
 	}
 	return r.out, nil
 }

@@ -31,6 +31,11 @@ func ParseProjectDocument(source string) (string, Context, error) {
 	if err != nil {
 		return "", Context{}, err
 	}
+	for i, t := range tokens {
+		if t.text == "define" && (i == 0 || tokens[i-1].text == ".") {
+			return "", Context{}, &Diagnostic{Category: "project", Message: "named declarations require ResolveProject; anonymous and named declarations cannot be mixed", At: Origin{Kind: "source", Span: &t.span}}
+		}
+	}
 	p := &parser{tokens: tokens}
 	at := func() Origin { return p.at() }
 	fail := func(category, message, reference string) (string, Context, error) {

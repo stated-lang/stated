@@ -7,6 +7,11 @@ Build the compiler with `make build`; the executable is written to
 `bin/stated`.
 It accepts a self-declaring project and uses `-emit-go GENERATED.go` to emit a
 readable, callable Go package for the currently supported compiler subset.
+Declare source-named functions with `Define copy-values as a function.` and
+call them with `Call copy-values with the input as input, storing the result as copied.`
+The [named-function guide](docs/NAMED-FUNCTIONS.md) documents complete projects,
+forward calls, inferred result types, and the backend boundary.
+Legacy `The program …` documents continue to emit `Compute`.
 
 The compiler, command, and Go module use the Stated name throughout.
 
@@ -54,6 +59,7 @@ go test ./...
 go vet ./...
 make stated INPUT=examples/01-copy.st
 make stated INPUT=examples/05-conjunction-and-double.st
+make stated INPUT=examples/08-forward-calls.st
 ```
 
 The historical expression-language CLI remains available for its tests. Its

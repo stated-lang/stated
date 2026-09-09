@@ -24,3 +24,11 @@ The command prints the input program, a divider, and then its generated Go.
 The generated source defines `package generated` and an exported `Compute`
 function. These examples intentionally do not use a runtime or executable
 wrapper.
+
+Source-defined named projects are covered by:
+
+- [`07-named-functions.st`](07-named-functions.st): two independently callable functions without body markers.
+- [`08-forward-calls.st`](08-forward-calls.st): forward calls, sequence result bindings, filtering, and checked doubling.
+- [`09-scalar-calls.st`](09-scalar-calls.st): repeated scalar calls with inferred integer results and propagated errors.
+
+See the [named-function guide](../docs/NAMED-FUNCTIONS.md) for the exact call grammar and backend limits.

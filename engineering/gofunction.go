@@ -11,6 +11,9 @@ import (
 // into a callable package. It intentionally has no runtime or process wrapper;
 // CompileGo remains the standalone-executable backend.
 func CompileGoFunction(c *Composition) ([]byte, error) {
+	if c != nil && c.ProjectFunction != "" {
+		return nil, &Diagnostic{Category: "project_unsupported", Message: "named functions require CompileGoProject; single-body execution is unsupported", Reference: c.ProjectFunction, At: Origin{Kind: "composition"}}
+	}
 	e := &goFunctionEmitter{composition: c, inputs: map[string]goFunctionInput{}}
 	if err := e.validateInputs(); err != nil {
 		return nil, err
@@ -93,7 +96,7 @@ func (e *goFunctionEmitter) validateInputs() error {
 			return e.unsupported(nil, fmt.Sprintf("inputs[%d]", i), "callable Go emission does not support input type "+input.Type)
 		}
 		name := goIdent(input.ID)
-		if name == "" || isGoKeyword(name) {
+		if name == "" || isGoKeyword(name) || reservedCallableName(name) {
 			name += "_"
 		}
 		if names[name] {
@@ -103,6 +106,14 @@ func (e *goFunctionEmitter) validateInputs() error {
 		e.inputs["input:"+input.ID] = goFunctionInput{name: name, typ: input.Type}
 	}
 	return nil
+}
+
+func reservedCallableName(s string) bool {
+	switch s {
+	case "result", "value", "errors", "math", "make", "len", "copy", "append", "int64", "error", "nil", "true", "false", "Compute":
+		return true
+	}
+	return false
 }
 
 func isGoKeyword(s string) bool {

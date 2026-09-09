@@ -394,6 +394,9 @@ func position(v int) *int      { return &v }
 
 // Execute creates all state locally. The composition and supplied slices are read-only.
 func Execute(c *Composition, inputs map[string]RuntimeValue, options ExecutionOptions) (Execution, error) {
+	if c != nil && c.ProjectFunction != "" {
+		return Execution{}, &Diagnostic{Category: "project_unsupported", Message: "named functions require CompileGoProject; single-body execution is unsupported", Reference: c.ProjectFunction, At: Origin{Kind: "composition"}}
+	}
 	e := &evaluator{options: options, paths: map[*Node]string{}}
 	if options.StepBudget == 0 {
 		return e.execution, &Diagnostic{Category: "execution_budget", Message: "step budget must be positive", At: Origin{Kind: "execution_options"}}

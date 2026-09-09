@@ -113,12 +113,15 @@ type SelectedPolicy struct {
 	Origin Origin `json:"origin"`
 }
 type Composition struct {
-	Vocabulary  string                `json:"vocabulary"`
-	Profile     string                `json:"profile"`
-	Version     string                `json:"version"`
-	Inputs      []Input               `json:"inputs"`
-	Outcome     Outcome               `json:"outcome"`
-	Body        *Node                 `json:"body"`
-	Commitments map[string]Commitment `json:"commitments"`
-	Policies    []SelectedPolicy      `json:"policies"`
+	// ProjectFunction marks a final computation owned by a named function.
+	// Single-body consumers must not skip the enclosing function's calls.
+	ProjectFunction string                `json:"project_function,omitempty"`
+	Vocabulary      string                `json:"vocabulary"`
+	Profile         string                `json:"profile"`
+	Version         string                `json:"version"`
+	Inputs          []Input               `json:"inputs"`
+	Outcome         Outcome               `json:"outcome"`
+	Body            *Node                 `json:"body"`
+	Commitments     map[string]Commitment `json:"commitments"`
+	Policies        []SelectedPolicy      `json:"policies"`
 }

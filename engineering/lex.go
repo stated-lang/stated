@@ -631,6 +631,9 @@ func parse(source string, v Vocabulary, c Context) (*rawDocument, error) {
 		return nil, e
 	}
 	p := &parser{tokens: ts, v: v, c: c}
+	if ts[0].text == "define" {
+		return nil, &Diagnostic{Category: "project_unsupported", Message: "named project source requires ResolveProject and the stated CLI", At: p.at()}
+	}
 	d, err := p.document()
 	if err != nil {
 		return nil, err

@@ -74,3 +74,5 @@ This index separates current entry points, historical checkpoint records, and de
 - [Checkpoint 2 replacement review](proposals/checkpoint-2-replacement/REVIEW.md)
 
 Documents under `docs/proposals/` are design history rather than current implementation guidance. For implemented behavior, prefer the latest applicable checkpoint document and executable tests.
+
+- [Named project functions](NAMED-FUNCTIONS.md) — public CLI declarations, calls, typing, compatibility, and callable Go limits.

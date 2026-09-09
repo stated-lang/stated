@@ -1,5 +1,9 @@
 # Support matrix
 
+For source-declared named projects through the public `stated` CLI, see the
+[named-function guide](../../docs/NAMED-FUNCTIONS.md). The context-based
+`describe` workflow and single-composition backend below remain separate.
+
 Support is not transitive: an accepted phrase, executable operation, and
 backend-supported node can still form an unsupported combination. `Compile`,
 `Execute`, `CompileGo`, and the release corpus are separate boundaries.

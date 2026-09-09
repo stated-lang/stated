@@ -80,6 +80,9 @@ type goEmitter struct {
 // Resolved actual references remain lexical inputs and every invocation gets
 // fresh block-local private storage. There is no interpreter fallback.
 func CompileGo(c *Composition) ([]byte, error) {
+	if c != nil && c.ProjectFunction != "" {
+		return nil, &Diagnostic{Category: "project_unsupported", Message: "named functions require CompileGoProject; single-body execution is unsupported", Reference: c.ProjectFunction, At: Origin{Kind: "composition"}}
+	}
 	g := &goEmitter{c: c, paths: map[*Node]string{}, owned: map[string][]*Node{}, input: map[string]goBinding{}, rootTyp: "int64"}
 	if c == nil || c.Body == nil {
 		return nil, &Diagnostic{Category: "backend_unsupported", Message: "missing resolved body", Reference: "body", At: Origin{Kind: "composition"}}

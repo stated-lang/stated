@@ -1,5 +1,9 @@
 # Implemented language and semantics
 
+For source-declared named projects through the public `stated` CLI, see the
+[named-function guide](../../docs/NAMED-FUNCTIONS.md). The context-based
+`describe` workflow and single-composition backend below remain separate.
+
 This reference describes the engineering controlled-English implementation used
 by the PoC v0.1 release candidate. It is deliberately bounded. A phrase is
 available only when both the fixed grammar admits its category at that position
