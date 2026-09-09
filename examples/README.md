@@ -5,12 +5,12 @@ supported by Stated's readable Go emitter.
 
 | Example | Demonstrates |
 | --- | --- |
-| `01-copy.st` | Fresh sequence copying, preserving order and duplicates |
-| `02-filter.st` | Filtering with one integer comparison |
-| `03-ordered-conjunction.st` | Short-circuiting comparisons in authored order |
-| `04-filter-and-double.st` | Filtering followed by checked doubling |
-| `05-conjunction-and-double.st` | Ordered conjunction plus checked doubling |
-| `06-renamed-inputs.st` | Declaration order and hyphen-to-underscore parameter names |
+| `01-copy.st` | A named fresh sequence-copy function |
+| `02-filter.st` | A named filter and parameters coordinated with `and` |
+| `03-ordered-conjunction.st` | Ordered comparisons and an Oxford-comma parameter list |
+| `04-filter-and-double.st` | A named filter followed by checked doubling |
+| `05-conjunction-and-double.st` | Ordered conjunction and a comma list without the Oxford comma |
+| `06-renamed-inputs.st` | Source-derived function names and hyphenated parameters |
 
 From the repository root, print the generated Go for any example:
 
@@ -21,9 +21,9 @@ make stated INPUT=examples/05-conjunction-and-double.st
 
 The command prints the input program, a divider, and then its generated Go.
 
-The generated source defines `package generated` and an exported `Compute`
-function. These examples intentionally do not use a runtime or executable
-wrapper.
+The generated source defines `package generated` and derives each exported Go
+function name from its Stated declaration. These examples intentionally do not
+use `Compute`, a runtime, or an executable wrapper.
 
 Source-defined named projects are covered by:
 

@@ -19,7 +19,7 @@ Build it and print the generated Go from either inline Stated source or a
 `.st` file with:
 
 ```sh
-make stated INPUT='The program accepts ...'
+make stated INPUT='Define copy-values as a function. It accepts ...'
 make stated INPUT=program.st
 ```
 
