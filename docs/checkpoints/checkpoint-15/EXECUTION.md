@@ -27,4 +27,4 @@ go vet ./...
 git diff --check
 ```
 
-All three exited 0. Package results were `ok` for `cmd/defdesc`, `cmd/describe`, `engineering`, and `language`; `go vet` and `git diff --check` produced no diagnostics.
+All three exited 0. Package results were `ok` for `cmd/stated-expr`, `cmd/describe`, `engineering`, and `language`; `go vet` and `git diff --check` produced no diagnostics.

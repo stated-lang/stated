@@ -31,10 +31,10 @@ Initial worktree was clean. Baseline tests passed:
 
 ```text
 go test ./... -count=1
-ok  defdesc2/cmd/defdesc   0.342s
-ok  defdesc2/cmd/describe  1.148s
-ok  defdesc2/engineering  1.582s
-ok  defdesc2/language     0.686s
+ok  github.com/stated-lang/stated/cmd/stated-expr   0.342s
+ok  github.com/stated-lang/stated/cmd/describe  1.148s
+ok  github.com/stated-lang/stated/engineering  1.582s
+ok  github.com/stated-lang/stated/language     0.686s
 ```
 
 Existing participant resolution appends sequence producers to sequenceBindings.
@@ -230,10 +230,10 @@ Final verification after all code/test edits, exit 0:
 
 ```text
 go test ./... -count=1
-ok  defdesc2/cmd/defdesc   0.335s
-ok  defdesc2/cmd/describe  0.341s
-ok  defdesc2/engineering  1.011s
-ok  defdesc2/language     0.272s
+ok  github.com/stated-lang/stated/cmd/stated-expr   0.335s
+ok  github.com/stated-lang/stated/cmd/describe  0.341s
+ok  github.com/stated-lang/stated/engineering  1.011s
+ok  github.com/stated-lang/stated/language     0.272s
 
 go vet ./...
 (no diagnostics)

@@ -117,10 +117,10 @@ Final verification commands both exited 0:
 
 ```text
 go test ./... -count=1
-ok  defdesc2/cmd/defdesc   0.560s
-ok  defdesc2/cmd/describe  0.902s
-ok  defdesc2/engineering  1.342s
-ok  defdesc2/language     1.586s
+ok  github.com/stated-lang/stated/cmd/stated-expr   0.560s
+ok  github.com/stated-lang/stated/cmd/describe  0.902s
+ok  github.com/stated-lang/stated/engineering  1.342s
+ok  github.com/stated-lang/stated/language     1.586s
 
 go vet ./...
 (no diagnostics)

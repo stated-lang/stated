@@ -113,10 +113,10 @@ Before changes, `go test ./... -count=1` passed all four packages. Final command
 
 ```text
 go test ./... -count=1
-ok  defdesc2/cmd/defdesc   0.420s
-ok  defdesc2/cmd/describe  0.753s
-ok  defdesc2/engineering  1.058s
-ok  defdesc2/language     1.306s
+ok  github.com/stated-lang/stated/cmd/stated-expr   0.420s
+ok  github.com/stated-lang/stated/cmd/describe  0.753s
+ok  github.com/stated-lang/stated/engineering  1.058s
+ok  github.com/stated-lang/stated/language     1.306s
 
 go vet ./...
 ```

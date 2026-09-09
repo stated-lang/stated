@@ -35,10 +35,10 @@ The worktree was initially clean. Pre-edit baseline passed:
 
 ```text
 go test ./... -count=1
-ok  defdesc2/cmd/defdesc   0.447s
-ok  defdesc2/cmd/describe  0.864s
-ok  defdesc2/engineering  1.645s
-ok  defdesc2/language     1.105s
+ok  github.com/stated-lang/stated/cmd/stated-expr   0.447s
+ok  github.com/stated-lang/stated/cmd/describe  0.864s
+ok  github.com/stated-lang/stated/engineering  1.645s
+ok  github.com/stated-lang/stated/language     1.105s
 ```
 
 The restrictions were explicit: definitions admitted boolean/sequence results;
@@ -249,10 +249,10 @@ Final verification after all implementation/test changes, exit 0:
 
 ```text
 go test ./... -count=1
-ok  defdesc2/cmd/defdesc   0.184s
-ok  defdesc2/cmd/describe  0.472s
-ok  defdesc2/engineering  0.742s
-ok  defdesc2/language     0.635s
+ok  github.com/stated-lang/stated/cmd/stated-expr   0.184s
+ok  github.com/stated-lang/stated/cmd/describe  0.472s
+ok  github.com/stated-lang/stated/engineering  0.742s
+ok  github.com/stated-lang/stated/language     0.635s
 
 go vet ./...
 (no diagnostics)

@@ -1,5 +1,5 @@
 {
-  "id": "defdesc2-foundational-operations-v0.1",
+  "id": "stated-foundational-operations-v0.1",
   "implementation_source": "engineering/metadata.go frames",
   "meaning": "These sealed category/operation frames admit vocabulary declarations. They are compiler relationships and checks, not ordinary source-defined library algorithms.",
   "frames": [

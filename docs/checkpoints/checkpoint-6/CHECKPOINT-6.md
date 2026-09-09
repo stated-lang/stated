@@ -21,7 +21,7 @@ Files: distinct.txt, copy.txt, nested.txt respectively.
 
 Read the parser, resolver, metadata, ordinary definition library, interpreter, and
 checkpoint 5 handoff/execution contract. The pre-edit worktree was clean. Baseline
-`go test ./... -count=1` passed all four packages: defdesc 1.138s, describe 0.522s,
+`go test ./... -count=1` passed all four packages: stated-expr 1.138s, describe 0.522s,
 engineering 1.590s, language 0.803s.
 
 Previously `parser.ref` recognized only context phrases and produced input IDs;
@@ -197,10 +197,10 @@ Final verification, after all code and test changes, exited 0:
 
 ```text
 go test ./... -count=1
-ok  defdesc2/cmd/defdesc  0.181s
-ok  defdesc2/cmd/describe 0.714s
-ok  defdesc2/engineering 0.620s
-ok  defdesc2/language    0.338s
+ok  github.com/stated-lang/stated/cmd/stated-expr  0.181s
+ok  github.com/stated-lang/stated/cmd/describe 0.714s
+ok  github.com/stated-lang/stated/engineering 0.620s
+ok  github.com/stated-lang/stated/language    0.338s
 
 go vet ./...
 (no diagnostics)

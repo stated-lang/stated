@@ -1,3 +1,3 @@
-module defdesc2
+module github.com/stated-lang/stated
 
 go 1.24

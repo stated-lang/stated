@@ -12,13 +12,13 @@ release paths.
 1. Build the CLI:
 
    ```sh
-   go build -o /tmp/defdesc2-v01 ./cmd/describe
+   go build -o /tmp/stated-v01 ./cmd/describe
    ```
 
 2. Execute Fibonacci through the interpreter:
 
    ```sh
-   /tmp/defdesc2-v01 -source release/examples/09-fibonacci/program.ce -context release/examples/09-fibonacci/context.json -vocabulary release/library/vocabulary.json -profile release/library/profile.json -execute -inputs release/examples/09-fibonacci/inputs.json
+   /tmp/stated-v01 -source release/examples/09-fibonacci/program.ce -context release/examples/09-fibonacci/context.json -vocabulary release/library/vocabulary.json -profile release/library/profile.json -execute -inputs release/examples/09-fibonacci/inputs.json
    ```
 
    The JSON result has `result_type` `sequence<int64>`, result
@@ -27,14 +27,14 @@ release paths.
 3. Emit a standalone Go program:
 
    ```sh
-   /tmp/defdesc2-v01 -source release/examples/09-fibonacci/program.ce -context release/examples/09-fibonacci/context.json -vocabulary release/library/vocabulary.json -profile release/library/profile.json -emit-go /tmp/defdesc2-fibonacci.go
+   /tmp/stated-v01 -source release/examples/09-fibonacci/program.ce -context release/examples/09-fibonacci/context.json -vocabulary release/library/vocabulary.json -profile release/library/profile.json -emit-go /tmp/stated-fibonacci.go
    ```
 
 4. Build and run it with runtime inputs on standard input:
 
    ```sh
-   go build -o /tmp/defdesc2-fibonacci /tmp/defdesc2-fibonacci.go
-   printf '%s\n' '{"length":8}' | /tmp/defdesc2-fibonacci
+   go build -o /tmp/stated-fibonacci /tmp/stated-fibonacci.go
+   printf '%s\n' '{"length":8}' | /tmp/stated-fibonacci
    ```
 
    Generated programs are self-contained. They accept one exact JSON object on

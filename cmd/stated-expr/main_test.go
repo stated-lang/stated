@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"defdesc2/language"
+	"github.com/stated-lang/stated/language"
 )
 
 func TestRunner(t *testing.T) {
@@ -22,7 +22,7 @@ func TestRunner(t *testing.T) {
 		{[]string{"boolean:false", "boolean:false", "integer:0", "integer:0", "integer:-9223372036854775808"}, "integer:-9223372036854775808\n"},
 	} {
 		var out, errout bytes.Buffer
-		args := append([]string{"../../examples/choose.ce", "choose among three"}, tc.args...)
+		args := append([]string{"../../language/testdata/choose.ce", "choose among three"}, tc.args...)
 		if code := run(args, &out, &errout); code != 0 || out.String() != tc.want || errout.Len() != 0 {
 			t.Fatalf("code/output/errors: %d %q %q", code, out.String(), errout.String())
 		}
@@ -72,7 +72,7 @@ func TestRunnerErrors(t *testing.T) {
 
 func TestZeroArgumentBooleanRunner(t *testing.T) {
 	var out, errout bytes.Buffer
-	if code := run([]string{"../../examples/boolean.ce", "decision"}, &out, &errout); code != 0 || out.String() != "boolean:true\n" {
+	if code := run([]string{"../../language/testdata/boolean.ce", "decision"}, &out, &errout); code != 0 || out.String() != "boolean:true\n" {
 		t.Fatalf("%d %q %q", code, out.String(), errout.String())
 	}
 }

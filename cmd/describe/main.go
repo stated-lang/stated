@@ -9,7 +9,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"defdesc2/engineering"
+	"github.com/stated-lang/stated/engineering"
 )
 
 func run(args []string, out, errout io.Writer) int {

@@ -19,8 +19,8 @@ test command once on 2026-09-05:
 
 ```text
 go test ./...
-ok  	defdesc2/cmd/defdesc	(cached)
-ok  	defdesc2/language	(cached)
+ok  	github.com/stated-lang/stated/cmd/stated-expr	(cached)
+ok  	github.com/stated-lang/stated/language	(cached)
 ```
 
 Exit status 0. These are cached checkpoint 1 results, not validation of a proposed

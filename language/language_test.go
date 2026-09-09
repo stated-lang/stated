@@ -12,7 +12,7 @@ import (
 
 func demo(t *testing.T) string {
 	t.Helper()
-	b, err := os.ReadFile("../examples/choose.ce")
+	b, err := os.ReadFile("testdata/choose.ce")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"defdesc2/language"
+	"github.com/stated-lang/stated/language"
 )
 
 var decimal = regexp.MustCompile(`^-?[0-9]+$`)
@@ -36,7 +36,7 @@ func argument(text string) (language.Value, error) {
 func run(args []string, stdout, stderr io.Writer) int {
 	fail := func(err error) int { _ = json.NewEncoder(stderr).Encode(err); return 1 }
 	if len(args) < 2 {
-		return fail(&language.Diagnostic{Category: "usage", Message: "usage: defdesc SOURCE ENTRY [integer:DECIMAL|boolean:true|boolean:false ...]", Location: language.Location{Line: 1, Column: 1}})
+		return fail(&language.Diagnostic{Category: "usage", Message: "usage: stated-expr SOURCE ENTRY [integer:DECIMAL|boolean:true|boolean:false ...]", Location: language.Location{Line: 1, Column: 1}})
 	}
 	source, err := os.ReadFile(args[0])
 	if err != nil {

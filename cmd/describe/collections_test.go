@@ -8,7 +8,7 @@ import (
 	"reflect"
 	"testing"
 
-	"defdesc2/engineering"
+	"github.com/stated-lang/stated/engineering"
 )
 
 func TestCollectionCLI(t *testing.T) {

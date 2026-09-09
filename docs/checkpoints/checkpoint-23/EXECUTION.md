@@ -58,5 +58,5 @@ git diff --check
 ```
 
 All three gates passed on the final tree. The test run passed
-`cmd/defdesc`, `cmd/describe`, `engineering`, and `language`; vet reported no
+`cmd/stated-expr`, `cmd/describe`, `engineering`, and `language`; vet reported no
 findings and the diff check reported no whitespace errors.

@@ -6,13 +6,13 @@ import (
 	"embed"
 	"fmt"
 
-	"defdesc2/engineering"
+	"github.com/stated-lang/stated/engineering"
 )
 
 //go:embed library/vocabulary.json library/profile.json library/definitions/*.txt
 var files embed.FS
 
-const Revision = "defdesc2-authoring-v0.2-experiment-1"
+const Revision = "stated-authoring-v0.2-experiment-1"
 
 // LanguagePackage returns fresh decoded metadata and source-defined library
 // bodies. The package is embedded in the compiler binary and does not depend on

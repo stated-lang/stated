@@ -32,7 +32,7 @@ Final verification:
 
 ```text
 go test ./... -count=1
-PASS (cmd/defdesc, cmd/describe, engineering, language)
+PASS (cmd/stated-expr, cmd/describe, engineering, language)
 
 go vet ./...
 PASS (no output)

@@ -31,10 +31,10 @@ and checkpoint 7 tests. Initial worktree was clean. Baseline tests passed:
 
 ```text
 go test ./... -count=1
-ok  defdesc2/cmd/defdesc   0.498s
-ok  defdesc2/cmd/describe  1.233s
-ok  defdesc2/engineering  0.989s
-ok  defdesc2/language     1.471s
+ok  github.com/stated-lang/stated/cmd/stated-expr   0.498s
+ok  github.com/stated-lang/stated/cmd/describe  1.233s
+ok  github.com/stated-lang/stated/engineering  0.989s
+ok  github.com/stated-lang/stated/language     1.471s
 ```
 
 Previously production parsed one comparison or absence test, while the resolver
@@ -207,10 +207,10 @@ Final verification after all code/test changes, exit 0:
 
 ```text
 go test ./... -count=1
-ok  defdesc2/cmd/defdesc   0.442s
-ok  defdesc2/cmd/describe  0.876s
-ok  defdesc2/engineering  1.118s
-ok  defdesc2/language     1.254s
+ok  github.com/stated-lang/stated/cmd/stated-expr   0.442s
+ok  github.com/stated-lang/stated/cmd/describe  0.876s
+ok  github.com/stated-lang/stated/engineering  1.118s
+ok  github.com/stated-lang/stated/language     1.254s
 
 go vet ./...
 (no diagnostics)

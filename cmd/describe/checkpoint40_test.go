@@ -7,7 +7,7 @@ import (
 	"sort"
 	"testing"
 
-	"defdesc2/engineering"
+	"github.com/stated-lang/stated/engineering"
 )
 
 func checkpoint40Args(source, context, vocabulary string) []string {

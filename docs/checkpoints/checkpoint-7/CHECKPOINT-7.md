@@ -36,7 +36,7 @@ The standalone collection CLI context uses input/threshold runtime identities.
 Inspected the specification, grammar, vocabulary/profile frames, definition
 signatures and instantiation, sequence resolution, collection production,
 interpreter, and checkpoint handoffs. The initial worktree was clean. Baseline
-`go test ./... -count=1` passed all four packages (defdesc 0.458s, describe 0.844s,
+`go test ./... -count=1` passed all four packages (stated-expr 0.458s, describe 0.844s,
 engineering 1.679s, language 1.155s).
 
 The one-participant restriction appeared in the sequence_concept frame, the
@@ -231,10 +231,10 @@ Final verification after code/test edits, all exit 0:
 
 ```text
 go test ./... -count=1
-ok  defdesc2/cmd/defdesc   0.453s
-ok  defdesc2/cmd/describe  0.724s
-ok  defdesc2/engineering  0.950s
-ok  defdesc2/language     1.292s
+ok  github.com/stated-lang/stated/cmd/stated-expr   0.453s
+ok  github.com/stated-lang/stated/cmd/describe  0.724s
+ok  github.com/stated-lang/stated/engineering  0.950s
+ok  github.com/stated-lang/stated/language     1.292s
 
 go vet ./...
 (no diagnostics)

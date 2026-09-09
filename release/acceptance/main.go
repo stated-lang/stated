@@ -16,7 +16,7 @@ import (
 	"strconv"
 	"strings"
 
-	"defdesc2/engineering"
+	"github.com/stated-lang/stated/engineering"
 )
 
 type manifest struct {
@@ -207,7 +207,7 @@ func main() {
 	if err := decodeFile(filepath.Join(root, corpus.Profile), &profile); err != nil {
 		fatal(err)
 	}
-	buildRoot, err := os.MkdirTemp("", "defdesc2-release-acceptance-")
+	buildRoot, err := os.MkdirTemp("", "stated-release-acceptance-")
 	if err != nil {
 		fatal(err)
 	}

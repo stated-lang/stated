@@ -8,7 +8,7 @@ another checkpoint.
 
 Read the specification, grammar, vocabulary/profile, definition machinery,
 interpreter, and checkpoint handoffs. Before editing, `go test ./... -count=1`
-passed all four packages (defdesc 1.133s, describe 1.497s, engineering 0.860s,
+passed all four packages (stated-expr 1.133s, describe 1.497s, engineering 0.860s,
 language 0.485s).
 
 The three assumptions were explicit: newDefinitionLibrary accepted boolean
@@ -104,10 +104,10 @@ Final verification commands both exited 0:
 
 ```text
 go test ./... -count=1
-ok  defdesc2/cmd/defdesc   1.334s
-ok  defdesc2/cmd/describe  0.518s
-ok  defdesc2/engineering  0.774s
-ok  defdesc2/language     1.003s
+ok  github.com/stated-lang/stated/cmd/stated-expr   1.334s
+ok  github.com/stated-lang/stated/cmd/describe  0.518s
+ok  github.com/stated-lang/stated/engineering  0.774s
+ok  github.com/stated-lang/stated/language     1.003s
 
 go vet ./...
 (no diagnostics)

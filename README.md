@@ -3,11 +3,23 @@
 The public learning site is [stated-lang.github.io](https://stated-lang.github.io/),
 with its source maintained separately in
 [stated-lang/stated-lang.github.io](https://github.com/stated-lang/stated-lang.github.io).
-The preferred beginner compiler is built with
-`go build -o /tmp/defdesc-build ./cmd/defdesc-build`.
+Build the compiler with `make build`; the executable is written to
+`bin/stated`.
+It accepts a self-declaring project and uses `-emit-go GENERATED.go` to emit a
+readable, callable Go package for the currently supported compiler subset.
 
-The executable and package names still use the historical `defdesc`/`defdesc2`
-names. “Stated” is the public language name.
+The compiler, command, and Go module use the Stated name throughout.
+
+Build it and print the generated Go from either inline Stated source or a
+`.st` file with:
+
+```sh
+make stated INPUT='The program accepts ...'
+make stated INPUT=program.st
+```
+
+The command prints the Stated input first, followed by a divider and the
+generated Go source.
 
 ## Implementation repository
 
@@ -29,27 +41,26 @@ model under `engineering/`. See the [documentation index](docs/README.md) for
 the specifications, chronological checkpoint handoffs, execution notes, and
 historical proposals.
 
-The top-level `examples/` directory contains runnable source programs for the original
-expression-language CLI. Checkpoint-specific prose, metadata, sources, and runtime
-inputs live together under `docs/checkpoints/`; historical designs live under
-`docs/proposals/`.
+The top-level [`examples/`](examples/) directory contains self-contained `.st`
+programs covering every operation combination supported by the current Go
+emitter. Historical expression-language test inputs live under
+`language/testdata/`. Checkpoint-specific material lives under
+`docs/checkpoints/`; historical designs live under `docs/proposals/`.
 
 Requires Go 1.24 or later. Run from the repository root:
 
 ```sh
 go test ./...
 go vet ./...
-go run ./cmd/defdesc examples/choose.ce 'choose among three' boolean:true boolean:false integer:10 integer:20 integer:30
-go run ./cmd/defdesc examples/choose.ce 'choose among three' boolean:false boolean:true integer:10 integer:20 integer:30
-go run ./cmd/defdesc examples/choose.ce 'choose among three' boolean:false boolean:false integer:10 integer:20 integer:30
-go run ./cmd/defdesc examples/boolean.ce decision
+make stated INPUT=examples/01-copy.st
+make stated INPUT=examples/05-conjunction-and-double.st
 ```
 
-The four runs print `integer:10`, `integer:20`, `integer:30`, and `boolean:true`,
-respectively. General syntax is:
+The historical expression-language CLI remains available for its tests. Its
+general syntax is:
 
 ```text
-defdesc SOURCE ENTRY [integer:DECIMAL|boolean:true|boolean:false ...]
+stated-expr SOURCE ENTRY [integer:DECIMAL|boolean:true|boolean:false ...]
 ```
 
 Quote entry names containing spaces; omit their source backticks. Integer tokens
@@ -65,8 +76,9 @@ validates the entry and arguments, then interprets private typed nodes with reso
 definition/parameter indices. Use `language.Int` and `language.Bool` to construct
 arguments; results expose `Type()` and a precision-preserving `String()`.
 
-To compose another function, append this ordinary source to `examples/choose.ce`
-(or a copy), then run it with entry `'fresh caller'` and no arguments:
+To compose another historical expression function, append this ordinary source
+to `language/testdata/choose.ce` (or a copy), then run it with entry
+`'fresh caller'` and no arguments:
 
 ```text
 define `fresh caller` accepting () returning integer.

@@ -6,7 +6,7 @@ import (
 	"reflect"
 	"testing"
 
-	"defdesc2/engineering"
+	"github.com/stated-lang/stated/engineering"
 )
 
 func TestSequenceConceptCLI(t *testing.T) {

@@ -33,10 +33,10 @@ Verification on 2026-09-05:
 * `go test ./... -count=1` exited 0:
 
   ```text
-  ok  defdesc2/cmd/defdesc   0.189s
-  ok  defdesc2/cmd/describe  0.544s
-  ok  defdesc2/engineering  0.903s
-  ok  defdesc2/language     1.031s
+  ok  github.com/stated-lang/stated/cmd/stated-expr   0.189s
+  ok  github.com/stated-lang/stated/cmd/describe  0.544s
+  ok  github.com/stated-lang/stated/engineering  0.903s
+  ok  github.com/stated-lang/stated/language     1.031s
   ```
 
 * `go vet ./...` exited 0 with no diagnostics.

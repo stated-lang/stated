@@ -169,7 +169,7 @@ func TestCheckpoint44DeterminismAndWholeTreeRejection(t *testing.T) {
 	if !errors.As(err, &d) || d.Category != "backend_unsupported" || len(generated) != 0 || !strings.Contains(d.Reference, ".else") {
 		t.Fatalf("preflight = %q %#v", generated, err)
 	}
-	if bytes.Contains(first, []byte("defdesc2/engineering")) || bytes.Contains(first, []byte("Execute(")) || bytes.Contains(first, []byte("switch n.Kind")) {
+	if bytes.Contains(first, []byte("github.com/stated-lang/stated/engineering")) || bytes.Contains(first, []byte("Execute(")) || bytes.Contains(first, []byte("switch n.Kind")) {
 		t.Fatal("generated source contains repository or interpreter dispatch")
 	}
 	unsupportedInput := *c

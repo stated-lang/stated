@@ -12,16 +12,16 @@ Verification on Go 1.24.3, 2026-09-05 (all commands exited 0):
 
 ```sh
 go test ./...
-# PASS: language and cmd/defdesc
+# PASS: language and cmd/stated-expr
 go vet ./...
 # PASS: no diagnostics
-go run ./cmd/defdesc examples/choose.ce 'choose among three' boolean:true boolean:false integer:10 integer:20 integer:30
+go run ./cmd/stated-expr language/testdata/choose.ce 'choose among three' boolean:true boolean:false integer:10 integer:20 integer:30
 # integer:10
-go run ./cmd/defdesc examples/choose.ce 'choose among three' boolean:false boolean:true integer:10 integer:20 integer:30
+go run ./cmd/stated-expr language/testdata/choose.ce 'choose among three' boolean:false boolean:true integer:10 integer:20 integer:30
 # integer:20
-go run ./cmd/defdesc examples/choose.ce 'choose among three' boolean:false boolean:false integer:10 integer:20 integer:30
+go run ./cmd/stated-expr language/testdata/choose.ce 'choose among three' boolean:false boolean:false integer:10 integer:20 integer:30
 # integer:30
-go run ./cmd/defdesc examples/boolean.ce decision
+go run ./cmd/stated-expr language/testdata/boolean.ce decision
 # boolean:true
 ```
 
