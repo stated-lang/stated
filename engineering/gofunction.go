@@ -22,10 +22,25 @@ func CompileGoFunction(c *Composition) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Preserve the legacy callable surface and its exact emitted doubling form.
+	// Named projects use the general checked scalar emitter instead.
+	double := plan.transform != nil
+	if double {
+		if plan.condition == "" {
+			return nil, e.unsupported(plan.transform, "body", "legacy callable emission requires a filtered transformation")
+		}
+		value, err := e.integerValue(plan.transform, map[string]goFunctionValue{plan.occurrenceID: {identity: "value"}}, "body.transform")
+		if err != nil {
+			return nil, err
+		}
+		if value.identity != "value" || !value.double {
+			return nil, e.unsupported(plan.transform, "body.transform", "resolved transformation is not checked doubling of the retained value")
+		}
+	}
 
 	var out bytes.Buffer
 	out.WriteString("package generated\n\n")
-	if plan.double {
+	if double {
 		out.WriteString("import (\n\t\"errors\"\n\t\"math\"\n)\n\n")
 	}
 	out.WriteString("func Compute(")
@@ -43,7 +58,7 @@ func CompileGoFunction(c *Composition) ([]byte, error) {
 		out.WriteString("\tresult := make([]int64, 0)\n")
 		fmt.Fprintf(&out, "\tfor _, value := range %s {\n", plan.sequence)
 		fmt.Fprintf(&out, "\t\tif %s {\n", plan.condition)
-		if plan.double {
+		if double {
 			out.WriteString("\t\t\tif value > math.MaxInt64/2 || value < math.MinInt64/2 {\n")
 			out.WriteString("\t\t\t\treturn nil, errors.New(\"integer overflow\")\n")
 			out.WriteString("\t\t\t}\n")
@@ -67,10 +82,11 @@ type goFunctionInput struct {
 }
 
 type goFunctionPlan struct {
-	sequence  string
-	condition string
-	copy      bool
-	double    bool
+	sequence     string
+	condition    string
+	copy         bool
+	occurrenceID string
+	transform    *Node
 }
 
 type goFunctionEmitter struct {
@@ -141,7 +157,7 @@ func (e *goFunctionEmitter) analyzeCollection() (goFunctionPlan, error) {
 	if create == nil || create.Kind != "create_store" || create.Type != "unit" || create.Store == nil || create.Store.ID == "" || create.Store.Owner != n.ID || create.Store.Type != "sequence<int64>" || !commitmentString(&create.Store.Initial, "empty") || !commitmentString(&create.Store.Update, "append_all_occurrences") || !commitmentString(&create.Store.Lifetime, "private_until_scope_returns") {
 		return goFunctionPlan{}, e.unsupported(create, "body.items[0]", "unsupported resolved result storage")
 	}
-	if traversal == nil || traversal.Kind != "traverse" || traversal.Type != "unit" || traversal.Source == nil || traversal.Source.Type != "sequence<int64>" || traversal.Binder == nil || traversal.Binder.Type != "occurrence<int64>" || traversal.Relative != nil || !commitmentString(traversal.Order, "increasing_position") || len(traversal.Items) != 1 {
+	if traversal == nil || traversal.Kind != "traverse" || traversal.Type != "unit" || traversal.Source == nil || traversal.Source.Type != "sequence<int64>" || traversal.Binder == nil || traversal.Binder.ID == "" || traversal.Binder.Type != "occurrence<int64>" || traversal.Relative != nil || !commitmentString(traversal.Order, "increasing_position") || len(traversal.Items) != 1 {
 		return goFunctionPlan{}, e.unsupported(traversal, "body.items[1]", "unsupported resolved sequence traversal")
 	}
 	input, ok := e.inputs[traversal.Source.ID]
@@ -152,28 +168,32 @@ func (e *goFunctionEmitter) analyzeCollection() (goFunctionPlan, error) {
 		return goFunctionPlan{}, e.unsupported(publication, "body.items[2]", "unsupported resolved sequence publication")
 	}
 
-	plan := goFunctionPlan{sequence: input.name}
+	plan := goFunctionPlan{sequence: input.name, occurrenceID: traversal.Binder.ID}
 	action := traversal.Items[0]
-	if err := e.validateInsert(action, create.Store.ID, traversal.Binder.ID); err == nil {
-		plan.copy = true
-		return plan, nil
-	}
-	if action == nil || action.Kind != "branch" || action.Type != "unit" || action.Test == nil || action.Then == nil || !emptyResolvedSequence(action.Else) {
-		return goFunctionPlan{}, e.unsupported(action, "body.items[1].items[0]", "unsupported resolved collection action")
-	}
-	condition, err := e.condition(action.Test, traversal.Binder.ID, "body.items[1].items[0].test")
-	if err != nil {
-		return goFunctionPlan{}, err
-	}
-	if err := e.validateInsert(action.Then, create.Store.ID, traversal.Binder.ID); err == nil {
+	path := "body.items[1].items[0]"
+	if action != nil && action.Kind == "branch" {
+		if action.Type != "unit" || action.Test == nil || action.Then == nil || !emptyResolvedSequence(action.Else) {
+			return goFunctionPlan{}, e.unsupported(action, path, "unsupported resolved collection action")
+		}
+		condition, err := e.condition(action.Test, traversal.Binder.ID, path+".test")
+		if err != nil {
+			return goFunctionPlan{}, err
+		}
 		plan.condition = condition
+		action = action.Then
+		path += ".then"
+	}
+	if err := e.validateInsert(action, create.Store.ID, traversal.Binder.ID); err == nil {
+		plan.copy = plan.condition == ""
 		return plan, nil
 	}
-	double, err := e.transformation(action.Then, create.Store.ID, traversal.Binder.ID, "body.items[1].items[0].then")
-	if err != nil {
-		return goFunctionPlan{}, err
+	if action == nil || action.Kind != "bind_result" || action.Type != "unit" || action.Binder == nil || action.Binder.ID == "" || action.Binder.Type != "int64" || len(action.Items) != 2 || action.Items[0] == nil || action.Items[0].Type != "int64" {
+		return goFunctionPlan{}, e.unsupported(action, path, "collection action must insert the occurrence or a bound integer transformation")
 	}
-	plan.condition, plan.double = condition, double
+	if err := e.validateInsert(action.Items[1], create.Store.ID, action.Binder.ID); err != nil {
+		return goFunctionPlan{}, e.unsupported(action.Items[1], path+".items[1]", "transformed value is not inserted into the result")
+	}
+	plan.transform = action.Items[0]
 	return plan, nil
 }
 
@@ -245,23 +265,6 @@ func (e *goFunctionEmitter) condition(n *Node, occurrenceID, path string) (strin
 type goFunctionValue struct {
 	identity string
 	double   bool
-}
-
-func (e *goFunctionEmitter) transformation(n *Node, storeID, occurrenceID, path string) (bool, error) {
-	if n == nil || n.Kind != "bind_result" || n.Type != "unit" || n.Binder == nil || n.Binder.Type != "int64" || len(n.Items) != 2 {
-		return false, e.unsupported(n, path, "filter body must bind one resolved integer transformation")
-	}
-	value, err := e.integerValue(n.Items[0], map[string]goFunctionValue{occurrenceID: {identity: "value"}}, path+".items[0]")
-	if err != nil {
-		return false, err
-	}
-	if value.identity != "value" || !value.double {
-		return false, e.unsupported(n.Items[0], path+".items[0]", "resolved transformation is not checked doubling of the retained value")
-	}
-	if err := e.validateInsert(n.Items[1], storeID, n.Binder.ID); err != nil {
-		return false, e.unsupported(n.Items[1], path+".items[1]", "transformed value is not inserted into the result")
-	}
-	return true, nil
 }
 
 func (e *goFunctionEmitter) integerValue(n *Node, env map[string]goFunctionValue, path string) (goFunctionValue, error) {

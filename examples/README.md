@@ -1,7 +1,7 @@
 # Stated examples
 
-These self-contained `.st` programs cover the complete subset currently
-supported by Stated's readable Go emitter.
+These self-contained `.st` programs demonstrate the subset supported by
+Stated's readable Go emitter.
 
 | Example | Demonstrates |
 | --- | --- |
@@ -32,3 +32,6 @@ Source-defined named projects are covered by:
 - [`09-scalar-calls.st`](09-scalar-calls.st): repeated scalar calls with inferred integer results and propagated errors.
 
 See the [named-function guide](../docs/NAMED-FUNCTIONS.md) for the exact call grammar and backend limits.
+
+Additional callable collection transformations (including nested checked addition
+without a filter) are in the [collection scalar experiment](../docs/experiments/callable-collection-scalar/REPORT.md).
