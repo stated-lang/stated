@@ -95,9 +95,15 @@ names, and scope errors have source spans in the original document.
 The callable Go backend supports:
 
 - Fresh encounter-order sequence copies retaining all occurrences.
-- Sequence filters using exact integer equality or greater-than tests and
-  ordered conjunction, optionally followed by checked doubling of each retained
-  value. A source can be a parameter or a prior sequence call result.
+- Encounter-order collections retaining every occurrence or filtering by exact
+  integer equality, greater-than, and ordered conjunction. A source can be a
+  parameter or a prior sequence call result. Each retained occurrence can be
+  replaced by a scalar expression supported by the callable scalar emitter:
+  references (including the current occurrence), literals, checked addition,
+  and ordinary definitions composed from those operations. The expression runs
+  only after retention and completes before insertion. This does not add source
+  grammar; the legacy anonymous callable backend retains its prior
+  copy/filter/checked-doubling subset.
 - Direct sequence or integer publication.
 - Scalar literal/reference returns and resolved checked addition, including the
   installed ordinary definition for `the doubled value of ...`, with immutable
@@ -109,8 +115,10 @@ result types. The callable backend rejects unsupported node kinds, types, and
 contracts with `backend_unsupported`; it does not approximate them. For example,
 aggregation, arbitrary branching, disjunction, distinct collection, worklists,
 repetition, pair results, and arithmetic beyond the supported scalar addition
-remain outside this callable backend's boundary. Existing vocabulary definitions
-may be structurally inlined; project-local functions are emitted as Go calls.
+remain outside this callable backend's boundary. In particular, an unsupported
+scalar expression is rejected during emission even if the retention condition
+would skip it at runtime. Existing vocabulary definitions may be structurally
+inlined; project-local functions are emitted as Go calls.
 
 Every generated function returns `(value, error)`. Inputs are preserved;
 sequence results never alias inputs or earlier invocation results. Arithmetic
@@ -153,3 +161,6 @@ CLI emission, generated-package compilation and execution, function isolation,
 freshness, scalar and collection overflow propagation, and diagnostics.
 `go test ./...`, `go vet ./...`, and `go run ./release/acceptance` cover the
 existing repository gates and legacy semantics.
+
+See the [collection scalar experiment](experiments/callable-collection-scalar/REPORT.md)
+for frozen examples, handwritten Go comparisons, generated output and verification.

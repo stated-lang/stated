@@ -1,0 +1,21 @@
+package generated
+
+import (
+	"errors"
+	"math"
+)
+
+func ShiftSelected(p0 []int64, p1 int64, p2 int64) ([]int64, error) {
+	result := make([]int64, 0)
+	for _, value := range p0 {
+		if value > p1 {
+			_ = value
+			if (p2 > 0 && value > math.MaxInt64-p2) || (p2 < 0 && value < math.MinInt64-p2) {
+				return nil, errors.New("integer overflow")
+			}
+			v1 := value + p2
+			result = append(result, v1)
+		}
+	}
+	return result, nil
+}

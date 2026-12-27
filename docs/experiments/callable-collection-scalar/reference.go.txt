@@ -1,0 +1,43 @@
+package generated
+
+import (
+	"errors"
+	"math"
+)
+
+func checkedAdd(a, b int64) (int64, error) {
+	if b > 0 && a > math.MaxInt64-b || b < 0 && a < math.MinInt64-b {
+		return 0, errors.New("integer overflow")
+	}
+	return a + b, nil
+}
+
+func referenceQuadruple(samples []int64) ([]int64, error) {
+	result := make([]int64, 0)
+	for _, x := range samples {
+		a, err := checkedAdd(x, x)
+		if err != nil {
+			return nil, err
+		}
+		b, err := checkedAdd(a, a)
+		if err != nil {
+			return nil, err
+		}
+		result = append(result, b)
+	}
+	return result, nil
+}
+
+func referenceShift(samples []int64, threshold, offset int64) ([]int64, error) {
+	result := make([]int64, 0)
+	for _, x := range samples {
+		if x > threshold {
+			y, err := checkedAdd(x, offset)
+			if err != nil {
+				return nil, err
+			}
+			result = append(result, y)
+		}
+	}
+	return result, nil
+}

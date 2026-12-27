@@ -47,8 +47,10 @@ the specifications, chronological checkpoint handoffs, execution notes, and
 historical proposals.
 
 The top-level [`examples/`](examples/) directory contains self-contained `.st`
-programs covering every operation combination supported by the current Go
-emitter. Historical expression-language test inputs live under
+programs demonstrating the current callable Go emitter. Additional collection
+scalar combinations are documented in the
+[collection scalar experiment](docs/experiments/callable-collection-scalar/REPORT.md).
+Historical expression-language test inputs live under
 `language/testdata/`. Checkpoint-specific material lives under
 `docs/checkpoints/`; historical designs live under `docs/proposals/`.
 

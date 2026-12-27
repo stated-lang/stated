@@ -94,7 +94,7 @@ func CompileGoProject(project *Project) ([]byte, error) {
 				fmt.Fprintf(&body, "return %s, nil\n", ref.name)
 			}
 		} else if f.ResultType == "int64" {
-			scalar := &projectScalarEmitter{out: &body, base: e}
+			scalar := &projectScalarEmitter{out: &body, base: e, errorZero: zero}
 			value, err := scalar.emit(n)
 			if err != nil {
 				return nil, err
@@ -109,14 +109,30 @@ func CompileGoProject(project *Project) ([]byte, error) {
 			if plan.copy {
 				fmt.Fprintf(&body, "result := make([]int64, len(%s))\ncopy(result, %s)\n", plan.sequence, plan.sequence)
 			} else {
-				fmt.Fprintf(&body, "result := make([]int64, 0)\nfor _, value := range %s {\nif %s {\n", plan.sequence, plan.condition)
-				if plan.double {
-					needsArithmetic = true
-					body.WriteString("if value > math.MaxInt64/2 || value < math.MinInt64/2 { return nil, errors.New(\"integer overflow\") }\nresult = append(result, value+value)\n")
-				} else {
-					body.WriteString("result = append(result, value)\n")
+				fmt.Fprintf(&body, "result := make([]int64, 0)\nfor _, value := range %s {\n", plan.sequence)
+				if plan.condition != "" {
+					fmt.Fprintf(&body, "if %s {\n", plan.condition)
 				}
-				body.WriteString("}\n}\n")
+				value := "value"
+				if plan.transform != nil {
+					if _, exists := e.inputs[plan.occurrenceID]; exists {
+						return nil, e.unsupported(plan.transform, "body", "occurrence shadows an existing reference")
+					}
+					// Constant transformations may not reference the occurrence.
+					body.WriteString("_ = value\n")
+					e.inputs[plan.occurrenceID] = goFunctionInput{name: "value", typ: "int64"}
+					scalar := &projectScalarEmitter{out: &body, base: e, errorZero: zero}
+					value, err = scalar.emit(plan.transform)
+					if err != nil {
+						return nil, err
+					}
+					needsArithmetic = needsArithmetic || scalar.arithmetic
+				}
+				fmt.Fprintf(&body, "result = append(result, %s)\n", value)
+				if plan.condition != "" {
+					body.WriteString("}\n")
+				}
+				body.WriteString("}\n")
 			}
 			body.WriteString("return result, nil\n")
 		}
@@ -140,6 +156,7 @@ type projectScalarEmitter struct {
 	base       *goFunctionEmitter
 	next       int
 	arithmetic bool
+	errorZero  string
 }
 
 func (s *projectScalarEmitter) emit(n *Node) (string, error) {
@@ -214,7 +231,7 @@ func (s *projectScalarEmitter) emit(n *Node) (string, error) {
 		s.arithmetic = true
 		s.next++
 		name := fmt.Sprintf("v%d", s.next)
-		fmt.Fprintf(s.out, "if (%s > 0 && %s > math.MaxInt64-%s) || (%s < 0 && %s < math.MinInt64-%s) { return 0, errors.New(\"integer overflow\") }\n%s := %s + %s\n", right, left, right, right, left, right, name, left, right)
+		fmt.Fprintf(s.out, "if (%s > 0 && %s > math.MaxInt64-%s) || (%s < 0 && %s < math.MinInt64-%s) { return %s, errors.New(\"integer overflow\") }\n%s := %s + %s\n", right, left, right, right, left, right, s.errorZero, name, left, right)
 		return name, nil
 	default:
 		return fail()

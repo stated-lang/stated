@@ -1,0 +1,27 @@
+package generated
+
+import (
+	"errors"
+	"math"
+)
+
+func QuadrupleSamples(p0 []int64) ([]int64, error) {
+	result := make([]int64, 0)
+	for _, value := range p0 {
+		_ = value
+		v1 := value
+		_ = v1
+		if (v1 > 0 && v1 > math.MaxInt64-v1) || (v1 < 0 && v1 < math.MinInt64-v1) {
+			return nil, errors.New("integer overflow")
+		}
+		v2 := v1 + v1
+		v3 := v2
+		_ = v3
+		if (v3 > 0 && v3 > math.MaxInt64-v3) || (v3 < 0 && v3 < math.MinInt64-v3) {
+			return nil, errors.New("integer overflow")
+		}
+		v4 := v3 + v3
+		result = append(result, v4)
+	}
+	return result, nil
+}
